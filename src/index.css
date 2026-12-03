@@ -1,0 +1,300 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background-color: #0b0f17;
+    color: #e2e8f0;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Chakra Petch', 'Bahnschrift', 'Segoe UI', system-ui, sans-serif;
+  }
+
+  .font-mono-tabular {
+    font-family: 'JetBrains Mono', 'Cascadia Code', 'Consolas', 'Courier New', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Phase 9: Hard SF Cybernetic HUD & Crosshair Styling (Armored Core / Metal Rage style) */
+.hud-clip-cyber-card {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% 100%,
+    14px 100%,
+    0 calc(100% - 14px)
+  );
+}
+
+.hud-clip-cyber-gauge {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 8px) 0,
+    100% 8px,
+    100% 100%,
+    8px 100%,
+    0 calc(100% - 8px)
+  );
+}
+
+.hud-clip-tag {
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+}
+
+.hud-glow-cyan {
+  text-shadow: 0 0 10px rgba(34, 211, 238, 0.75), 0 0 20px rgba(6, 182, 212, 0.45);
+}
+
+.hud-glow-amber {
+  text-shadow: 0 0 10px rgba(245, 158, 11, 0.75), 0 0 20px rgba(217, 119, 6, 0.45);
+}
+
+.hud-glow-emerald {
+  text-shadow: 0 0 10px rgba(16, 185, 129, 0.75), 0 0 20px rgba(5, 150, 105, 0.45);
+}
+
+.hud-glow-crimson {
+  text-shadow: 0 0 10px rgba(239, 68, 68, 0.8), 0 0 20px rgba(185, 28, 28, 0.5);
+}
+
+.hud-panel-shadow {
+  box-shadow: 0 0 25px -4px rgba(6, 182, 212, 0.18), inset 0 0 15px rgba(15, 23, 42, 0.6);
+}
+
+/* Custom SF Cybernetic Reticle Animation */
+@keyframes reticleRotate {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.reticle-spin {
+  animation: reticleRotate 18s linear infinite;
+}
+
+/* Phase 10: Deployment Countdown (3 -> 2 -> 1 -> ENGAGE!) Animation */
+@keyframes countdownPop {
+  0% {
+    opacity: 0;
+    transform: scale(1.75);
+    filter: blur(6px);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px);
+  }
+  78% {
+    opacity: 1;
+    transform: scale(0.96);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.82);
+    filter: blur(2px);
+  }
+}
+
+.animate-countdown-step {
+  animation: countdownPop 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* [Phase 44 Requirement 4] Battlefield Procedural Generation Loading Screen Animations */
+@keyframes battlefieldSpinnerCw {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes battlefieldSpinnerCcw {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes battlefieldProgressFill {
+  0% {
+    width: 6%;
+  }
+  45% {
+    width: 68%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+.loading-spinner-outer {
+  animation: battlefieldSpinnerCw 1.35s linear infinite;
+}
+
+.loading-spinner-inner {
+  animation: battlefieldSpinnerCcw 2.1s linear infinite;
+}
+
+.loading-progress-bar {
+  animation: battlefieldProgressFill 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes hangarReturnProgressFill {
+  0% {
+    width: 4%;
+  }
+  40% {
+    width: 58%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+.hangar-return-progress-bar {
+  animation: hangarReturnProgressFill 0.78s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* ============================================================================
+   [Phase 59 Requirement 3] Dynamic Faction UI Themes (.theme-corporate vs .theme-mercenary)
+   ============================================================================ */
+:root,
+.theme-corporate {
+  --primary-color: #22d3ee;
+  --primary-strong: #38bdf8;
+  --primary-soft-bg: rgba(8, 30, 52, 0.88);
+  --panel-bg: rgba(4, 10, 20, 0.92);
+  --panel-border-color: rgba(56, 189, 248, 0.85);
+  --panel-border-width: 1px;
+  --panel-shadow: 0 0 22px rgba(34, 211, 238, 0.28), inset 0 0 12px rgba(34, 211, 238, 0.1);
+  --accent-text: #f8fafc;
+  --sub-accent-text: #7dd3fc;
+  --cta-bg: #06b6d4;
+  --cta-hover-bg: #22d3ee;
+  --cta-text: #020617;
+  --cta-shadow: 0 0 28px rgba(34, 211, 238, 0.65);
+}
+
+.theme-mercenary {
+  --primary-color: #f97316;
+  --primary-strong: #ef4444;
+  --primary-soft-bg: rgba(42, 18, 10, 0.92);
+  --panel-bg: rgba(20, 16, 14, 0.94);
+  --panel-border-color: rgba(249, 115, 22, 0.92);
+  --panel-border-width: 2px;
+  --panel-shadow: 0 8px 28px rgba(0, 0, 0, 0.95), 0 0 18px rgba(234, 88, 12, 0.35), inset 0 0 16px rgba(124, 45, 18, 0.28);
+  --accent-text: #ffedd5;
+  --sub-accent-text: #fdba74;
+  --cta-bg: #ea580c;
+  --cta-hover-bg: #f97316;
+  --cta-text: #0c0a09;
+  --cta-shadow: 0 0 28px rgba(249, 115, 22, 0.7);
+}
+
+/* Corporate Panel: Crisp right-angled high-tech thin cyan border & subtle neon glow */
+.theme-corporate .faction-themed-panel {
+  background-color: var(--panel-bg);
+  border: 1.5px solid var(--panel-border-color);
+  border-radius: 0px;
+  box-shadow: var(--panel-shadow);
+  clip-path: none;
+}
+
+/* Mercenary Panel: Thick rugged industrial charcoal/orange border with hazard stripe top accent */
+.theme-mercenary .faction-themed-panel {
+  background-color: var(--panel-bg);
+  border: 2.5px solid var(--panel-border-color);
+  box-shadow: var(--panel-shadow);
+  position: relative;
+}
+
+.theme-mercenary .faction-themed-panel::before {
+  content: '';
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #f59e0b 0px,
+    #f59e0b 9px,
+    #111827 9px,
+    #111827 18px
+  );
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+/* Hazard Stripes Bar (Visible in Mercenary Theme & Mercenary Selection Card) */
+.hazard-stripes-bar {
+  background: repeating-linear-gradient(
+    -45deg,
+    #f59e0b 0px,
+    #f59e0b 10px,
+    #090d16 10px,
+    #090d16 20px
+  );
+}
+
+.faction-primary-text {
+  color: var(--primary-color);
+}
+
+.faction-sub-text {
+  color: var(--sub-accent-text);
+}
+
+.faction-cta-button {
+  background-color: var(--cta-bg);
+  color: var(--cta-text);
+  box-shadow: var(--cta-shadow);
+  border: 1.5px solid var(--primary-strong);
+}
+
+.faction-cta-button:hover {
+  background-color: var(--cta-hover-bg);
+}
+
+/* Faction-reactive active slot button inside STATE 06 Loadout & SWAP_MENU */
+.theme-corporate .faction-slot-active {
+  background-color: rgba(8, 47, 73, 0.88);
+  border-color: #38bdf8;
+  color: #f8fafc;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.38);
+}
+
+.theme-mercenary .faction-slot-active {
+  background-color: rgba(67, 20, 7, 0.9);
+  border-color: #f97316;
+  color: #fff7ed;
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.42);
+}
+
+/* [Phase 65 Requirement 3] Minimap Container & Canvas Overflow Protection */
+#minimap-container {
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+#minimap-canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+

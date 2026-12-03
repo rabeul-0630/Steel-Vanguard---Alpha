@@ -1,0 +1,32 @@
+{
+  "id": "./",
+  "name": "STEEL VANGUARD",
+  "short_name": "VANGUARD",
+  "description": "3D Tactical Mecha Combat — Isometric Twin-Stick Action",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#090d14",
+  "theme_color": "#0ea5e9",
+  "icons": [
+    {
+      "src": "./pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

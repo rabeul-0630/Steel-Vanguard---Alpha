@@ -1,0 +1,6 @@
+{
+  "name": "STEEL VANGUARD",
+  "description": "Isometric modular mech twin-stick tactical prototype built with Three.js and WebGL.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
