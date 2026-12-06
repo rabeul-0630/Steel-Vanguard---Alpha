@@ -297,4 +297,78 @@
   display: block;
 }
 
+/* ============================================================================
+   Quarter-View Death/Respawn Ultra-Slim Overlay & Borderless Dual-Wing Banners
+   (GPU-composited transform/opacity only; central 85%+ battlefield unobstructed)
+   ============================================================================ */
+.qv-death-desat {
+  backdrop-filter: saturate(0.45);
+  -webkit-backdrop-filter: saturate(0.45);
+  background: radial-gradient(
+    ellipse 88% 88% at 50% 50%,
+    rgba(0, 0, 0, 0) 84%,
+    rgba(127, 29, 29, 0.22) 94%,
+    rgba(153, 27, 27, 0.44) 100%
+  );
+  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity;
+}
 
+.qv-death-impact {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(24, 6, 10, 0.72) 22%,
+    rgba(24, 6, 10, 0.72) 78%,
+    transparent 100%
+  );
+  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.qv-respawn-strip {
+  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.qv-wing-backdrop {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(6, 12, 22, 0.72) 22%,
+    rgba(6, 12, 22, 0.72) 78%,
+    transparent 100%
+  );
+  transition: opacity 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.qv-wing-arm-left {
+  transform-origin: right center;
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity;
+}
+
+.qv-wing-arm-right {
+  transform-origin: left center;
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity;
+}
+
+.qv-intermission-bar {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(6, 12, 22, 0.86) 10%,
+    rgba(6, 12, 22, 0.86) 90%,
+    transparent 100%
+  );
+  transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}

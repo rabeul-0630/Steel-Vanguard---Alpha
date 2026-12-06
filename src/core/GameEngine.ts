@@ -181,6 +181,8 @@ export interface EngineTelemetry {
   combatStats: readonly CombatStatsEntry[];
   bossDefeated: boolean;
   playerCallsign: string;
+  lastKillerCallsign: string;
+  lastKillerWeaponId: WeaponType | null;
 }
 
 export class GameEngine {
@@ -272,6 +274,9 @@ export class GameEngine {
   private onBossIntroCompleteCallback?: (
     origin: 'survival_wave10' | 'boss_battle'
   ) => void;
+  private readonly battleCleanupHooks = new Set<() => void>();
+  private cachedKillerCallsign = '';
+  private cachedKillerWeaponId: WeaponType | null = null;
 
   constructor(
     container: HTMLElement,
@@ -963,8 +968,21 @@ export class GameEngine {
 
     // 9. Snap camera immediately to clean Title Showcase angle & cancel any combat shake
     this.xrayOcclusionTimer = 0;
+    this.cachedKillerCallsign = '';
+    this.cachedKillerWeaponId = null;
+    this.battleCleanupHooks.forEach((hook) => hook());
     this.cameraRig.resetToShowcaseCamera(0, 1.15, 0, 15.5);
     this.emitTelemetry();
+  }
+
+  /**
+   * Registers a read-only UI overlay cleanup callback executed immediately inside `cleanupBattleScene()`.
+   */
+  public registerBattleCleanupHook(hook: () => void): () => void {
+    this.battleCleanupHooks.add(hook);
+    return () => {
+      this.battleCleanupHooks.delete(hook);
+    };
   }
 
   /**
@@ -1693,6 +1711,29 @@ export class GameEngine {
     const derivedEnemyFaction: FactionId =
       this.playerFaction === 'corporate' ? 'mercenary' : 'corporate';
 
+    let lastKillerCallsign = '';
+    let lastKillerWeaponId: WeaponType | null = null;
+    if (modeTel.isRespawnWaiting) {
+      lastKillerCallsign = this.playerMech.lastAttackerName || '';
+      if (lastKillerCallsign !== this.cachedKillerCallsign) {
+        this.cachedKillerCallsign = lastKillerCallsign;
+        this.cachedKillerWeaponId = null;
+        if (lastKillerCallsign) {
+          for (let i = 0; i < this.enemyManager.enemies.length; i++) {
+            const unit = this.enemyManager.enemies[i];
+            if (unit.callsign === lastKillerCallsign && 'leftWeaponType' in unit) {
+              this.cachedKillerWeaponId = unit.leftWeaponType;
+              break;
+            }
+          }
+        }
+      }
+      lastKillerWeaponId = this.cachedKillerWeaponId;
+    } else if (this.cachedKillerCallsign !== '' || this.cachedKillerWeaponId !== null) {
+      this.cachedKillerCallsign = '';
+      this.cachedKillerWeaponId = null;
+    }
+
     this.onTelemetryCallback({
       gameState: this.gameState,
       majorCategory: this.majorCategory,
@@ -1790,6 +1831,8 @@ export class GameEngine {
           : EMPTY_COMBAT_STATS,
       bossDefeated: this.enemyManager.bossDefeated,
       playerCallsign: this.playerMech.callsign,
+      lastKillerCallsign,
+      lastKillerWeaponId,
     });
   }
 

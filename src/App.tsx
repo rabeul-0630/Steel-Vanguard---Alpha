@@ -40,6 +40,13 @@ import {
 import { WeaponTelemetryState } from './entities/weapons/BaseWeapon';
 import { TabStatusOverlay } from './ui/TabStatusOverlay';
 import { MatchResultOverlay } from './ui/MatchResultOverlay';
+import {
+  LoadoutHoverInspector,
+  computeWeaponCardSummary,
+} from './ui/LoadoutHoverInspector';
+import { DeathRespawnOverlay } from './ui/DeathRespawnOverlay';
+import { WaveBannerOverlay } from './ui/WaveBannerOverlay';
+import { PVP_RESPAWN_WAIT_SEC, SURVIVAL_RESPAWN_WAIT_SEC } from './modes';
 import { usePwaInstall } from './ui/usePwaInstall';
 import {
   Crosshair,
@@ -195,6 +202,9 @@ export default function App() {
   const isReturningToTitleRef = useRef(false);
   const swapLockToastTimerRef = useRef<number | null>(null);
   const tabOverlayOpenRef = useRef(false);
+  const hoverInspectorRef = useRef<LoadoutHoverInspector | null>(null);
+  const deathOverlayRef = useRef<DeathRespawnOverlay | null>(null);
+  const waveBannerOverlayRef = useRef<WaveBannerOverlay | null>(null);
 
   // [Phase 56 Requirement 2, 3 & 4] Reactive Language State synchronized with `currentLang` and `updateAllUITexts()`
   const [lang, setLang] = useState<LanguageCode>(currentLang);
@@ -307,6 +317,8 @@ export default function App() {
     combatStats: [],
     bossDefeated: false,
     playerCallsign: 'Ally YOU',
+    lastKillerCallsign: '',
+    lastKillerWeaponId: null,
   });
 
   // [Phase 56 Requirement 4] Subscribe React UI tree to `updateAllUITexts()`
@@ -368,6 +380,15 @@ export default function App() {
       ) {
         clearCountdownTimers();
         setShowStartBanner(false);
+      }
+
+      if (nextState !== 'PRE_MATCH' && nextState !== 'SWAP_MENU') {
+        hoverInspectorRef.current?.hideImmediate();
+      }
+
+      if (nextState !== 'PLAYING' && nextState !== 'SWAP_MENU') {
+        deathOverlayRef.current?.resetImmediate();
+        waveBannerOverlayRef.current?.resetImmediate();
       }
 
       gameStateRef.current = nextState;
@@ -666,6 +687,10 @@ export default function App() {
       }
     );
     engineRef.current = engine;
+    const unregisterOverlayCleanup = engine.registerBattleCleanupHook(() => {
+      deathOverlayRef.current?.resetImmediate();
+      waveBannerOverlayRef.current?.resetImmediate();
+    });
     setUIState('TITLE');
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -798,6 +823,7 @@ export default function App() {
       }
       document.body.style.cursor = 'default';
       window.removeEventListener('keydown', handleKeyDown, { capture: true });
+      unregisterOverlayCleanup();
       engine.dispose();
       engineRef.current = null;
     };
@@ -817,9 +843,181 @@ export default function App() {
   const currentCamoLocalizedName = t(`camo_${telemetry.camoId}`);
   const isMercenaryTheme =
     telemetry.majorCategory === 'pvp' && telemetry.playerFaction === 'mercenary';
+  const activePlayerFaction: FactionId = isMercenaryTheme
+    ? 'mercenary'
+    : 'corporate';
   const activeThemeClass = isMercenaryTheme
     ? 'theme-mercenary'
     : 'theme-corporate';
+
+  // Single shared mini WebGL hover inspector lifecycle (1 renderer instance max, full dispose on unmount)
+  useEffect(() => {
+    const inspector = new LoadoutHoverInspector();
+    hoverInspectorRef.current = inspector;
+    const handleResize = () => inspector.hideImmediate();
+    window.addEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      inspector.dispose();
+      hoverInspectorRef.current = null;
+    };
+  }, []);
+
+  // Quarter-View Death/Respawn Ultra-Slim Overlay & Borderless Wing Wave Banner lifecycle
+  useEffect(() => {
+    const deathOverlay = new DeathRespawnOverlay({
+      onOpenSwapMenu: () => {
+        if (engineRef.current?.canOpenSwapMenu()) {
+          setUIState('SWAP_MENU');
+        } else {
+          triggerSwapLockFeedback();
+        }
+      },
+      onTriggerTdmRespawn: () => {
+        engineRef.current?.triggerTdmRespawnIfReady();
+      },
+      onSkipSurvivalRespawn: () => {
+        engineRef.current?.skipWaitTimer();
+      },
+    });
+    const waveBanner = new WaveBannerOverlay({
+      onSkipIntermission: () => {
+        engineRef.current?.skipWaitTimer();
+      },
+      onOpenSwapMenu: () => {
+        if (engineRef.current?.canOpenSwapMenu()) {
+          setUIState('SWAP_MENU');
+        } else {
+          triggerSwapLockFeedback();
+        }
+      },
+      onToggleBossPrepReady: () => {
+        engineRef.current?.togglePlayerBossPrepReady();
+      },
+    });
+    deathOverlayRef.current = deathOverlay;
+    waveBannerOverlayRef.current = waveBanner;
+
+    return () => {
+      deathOverlay.dispose();
+      waveBanner.dispose();
+      deathOverlayRef.current = null;
+      waveBannerOverlayRef.current = null;
+    };
+  }, [setUIState, triggerSwapLockFeedback]);
+
+  // Refresh Death & Wave Banner overlay texts immediately when language switches
+  useEffect(() => {
+    deathOverlayRef.current?.refreshTexts();
+    waveBannerOverlayRef.current?.refreshTexts();
+  }, [lang]);
+
+  // Sync Quarter-View Death/Respawn Overlay & PVE Borderless Wing Banner with live telemetry
+  useEffect(() => {
+    const inCombatUi = uiGameState === 'PLAYING' || uiGameState === 'SWAP_MENU';
+    const isSwapMenuOpen = uiGameState === 'SWAP_MENU';
+    const isSurvival = telemetry.gameMode === 'survival';
+    const isDeathActive =
+      inCombatUi &&
+      (telemetry.isRespawnWaiting ||
+        (isSurvival && telemetry.survivalPhase === 'RESPAWN_WAIT'));
+
+    deathOverlayRef.current?.sync({
+      active: isDeathActive,
+      isSwapMenuOpen,
+      mode: isSurvival ? 'survival' : 'pvp',
+      respawnTimerSec: telemetry.respawnWaitTimer,
+      respawnTotalSec: isSurvival
+        ? SURVIVAL_RESPAWN_WAIT_SEC
+        : PVP_RESPAWN_WAIT_SEC,
+      isTdmRespawnReady: telemetry.isTdmRespawnReady,
+      survivalLives: telemetry.survivalLives,
+      survivalMaxLives: telemetry.survivalMaxLives,
+      killerCallsign: telemetry.lastKillerCallsign,
+      killerWeaponId: telemetry.lastKillerWeaponId,
+      canSwapParts: telemetry.canSwapParts,
+    });
+
+    waveBannerOverlayRef.current?.sync({
+      inBattle: inCombatUi,
+      isSwapMenuOpen,
+      isSurvivalMode: isSurvival,
+      currentWave: telemetry.currentWave,
+      survivalPhase: telemetry.survivalPhase,
+      waveIntermissionTimer: telemetry.waveIntermissionTimer,
+      bossStagingPhase: telemetry.bossStagingPhase,
+      bossPrepTimer: telemetry.bossPrepTimer,
+      bossPrepReadyCount: telemetry.bossPrepReadyCount,
+      bossPrepTotalPlayers: telemetry.bossPrepTotalPlayers,
+      isPlayerBossPrepReady: telemetry.isPlayerBossPrepReady,
+      bossAlertBannerType: telemetry.bossAlertBannerType,
+      canSwapParts: telemetry.canSwapParts,
+    });
+  }, [telemetry, uiGameState]);
+
+  // Immediately hide inspector & pause 3D turntable loop on tab switch or when leaving Hangar / Field Armory
+  useEffect(() => {
+    hoverInspectorRef.current?.hideImmediate();
+  }, [uiGameState, loadoutTab]);
+
+  // Live-sync diff baseline & camo/faction if player clicks a slot while hovering
+  useEffect(() => {
+    hoverInspectorRef.current?.syncLiveLoadoutState({
+      leftWeapon: telemetry.leftWeapon.id,
+      rightWeapon: telemetry.rightWeapon.id,
+      mainFrame: telemetry.mainFrameType,
+      camoId: telemetry.camoId,
+      faction: activePlayerFaction,
+    });
+  }, [
+    telemetry.leftWeapon.id,
+    telemetry.rightWeapon.id,
+    telemetry.mainFrameType,
+    telemetry.camoId,
+    activePlayerFaction,
+  ]);
+
+  // Refresh localized inspector copy when language toggles
+  useEffect(() => {
+    hoverInspectorRef.current?.refreshLocalization();
+  }, [lang]);
+
+  const handleWeaponCardEnter = useCallback(
+    (side: 'left' | 'right', weaponType: WeaponType, el: HTMLElement) => {
+      hoverInspectorRef.current?.show({
+        kind: 'weapon',
+        side,
+        weaponType,
+        equippedWeaponType:
+          side === 'left'
+            ? telemetry.leftWeapon.id
+            : telemetry.rightWeapon.id,
+        faction: activePlayerFaction,
+        anchorRect: el.getBoundingClientRect(),
+        placement: side === 'left' ? 'right' : 'left',
+      });
+    },
+    [telemetry.leftWeapon.id, telemetry.rightWeapon.id, activePlayerFaction]
+  );
+
+  const handleFrameCardEnter = useCallback(
+    (frameType: MainFrameType, el: HTMLElement) => {
+      hoverInspectorRef.current?.show({
+        kind: 'frame',
+        frameType,
+        equippedFrameType: telemetry.mainFrameType,
+        faction: activePlayerFaction,
+        camoId: telemetry.camoId,
+        anchorRect: el.getBoundingClientRect(),
+        placement: 'top',
+      });
+    },
+    [telemetry.mainFrameType, telemetry.camoId, activePlayerFaction]
+  );
+
+  const handleLoadoutCardLeave = useCallback(() => {
+    hoverInspectorRef.current?.hide();
+  }, []);
 
   return (
     <div
@@ -1703,37 +1901,73 @@ export default function App() {
               </span>
             </div>
 
-            <div className="flex flex-col gap-1.5">
+            <div
+              className="flex flex-col gap-1.5"
+              onMouseLeave={handleLoadoutCardLeave}
+            >
               {WEAPON_KEYS.map((wType) => {
-                const spec = WEAPONS_CONFIG[wType];
+                const summary = computeWeaponCardSummary(wType);
                 const active = telemetry.leftWeapon.id === wType;
                 return (
                   <button
                     key={wType}
                     type="button"
                     onClick={() => engineRef.current?.setLeftWeaponType(wType)}
+                    onMouseEnter={(e) =>
+                      handleWeaponCardEnter('left', wType, e.currentTarget)
+                    }
+                    onMouseLeave={handleLoadoutCardLeave}
                     className={`px-3 py-2 rounded border text-left transition-all cursor-pointer ${
                       active
                         ? 'faction-slot-active'
-                        : 'bg-[#070b12]/90 border-slate-800 text-slate-300 hover:border-slate-600'
+                        : 'bg-[#070b12]/90 border-slate-800 text-slate-300 hover:border-slate-500'
                     }`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-display text-[clamp(0.76rem,0.88vw,0.96rem)] font-extrabold break-words">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-[clamp(0.76rem,0.88vw,0.96rem)] font-extrabold truncate">
                         {t(`weapon_name_${wType}`)}
                       </span>
                       <span
-                        className={`text-[clamp(0.62rem,0.72vw,0.78rem)] font-mono-tabular font-bold shrink-0 ${
-                          isMercenaryTheme ? 'text-amber-300' : 'text-cyan-300'
+                        className={`text-[clamp(0.56rem,0.66vw,0.72rem)] font-mono-tabular font-bold shrink-0 px-1.5 py-0.5 border ${
+                          isMercenaryTheme
+                            ? 'text-amber-200 bg-orange-950/60 border-orange-500/40'
+                            : 'text-cyan-200 bg-cyan-950/60 border-cyan-500/40'
                         }`}
                       >
-                        {t('mech_reload_prefix')} {spec.reloadDuration}s
+                        {t(summary.ammoTagKey)}
                       </span>
                     </div>
-                    <div className="text-[clamp(0.64rem,0.74vw,0.82rem)] font-mono-tabular text-slate-100 break-words leading-snug mt-1">
-                      {t(`weapon_short_${wType}`)} | {spec.magazineSize}
-                      {t('mech_ammo_unit')} | {t('stat_dmg_label')}:{' '}
-                      {spec.projectile.damage} | {t(`weapon_fire_type_${wType}`)}
+                    <div className="grid grid-cols-2 gap-3 mt-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
+                          {t('card_mini_firepower')}
+                        </span>
+                        <div className="flex-1 h-1.5 bg-slate-900 border border-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full ${
+                              isMercenaryTheme ? 'bg-amber-400' : 'bg-cyan-400'
+                            }`}
+                            style={{ width: `${summary.firepowerPct}%` }}
+                          />
+                        </div>
+                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-200 shrink-0">
+                          {summary.damage}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
+                          {t('card_mini_reload')}
+                        </span>
+                        <div className="flex-1 h-1.5 bg-slate-900 border border-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-400"
+                            style={{ width: `${summary.reloadSpeedPct}%` }}
+                          />
+                        </div>
+                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-200 shrink-0">
+                          {summary.reloadDuration.toFixed(1)}s
+                        </span>
+                      </div>
                     </div>
                   </button>
                 );
@@ -1769,37 +2003,73 @@ export default function App() {
               </span>
             </div>
 
-            <div className="flex flex-col gap-1.5">
+            <div
+              className="flex flex-col gap-1.5"
+              onMouseLeave={handleLoadoutCardLeave}
+            >
               {WEAPON_KEYS.map((wType) => {
-                const spec = WEAPONS_CONFIG[wType];
+                const summary = computeWeaponCardSummary(wType);
                 const active = telemetry.rightWeapon.id === wType;
                 return (
                   <button
                     key={wType}
                     type="button"
                     onClick={() => engineRef.current?.setRightWeaponType(wType)}
+                    onMouseEnter={(e) =>
+                      handleWeaponCardEnter('right', wType, e.currentTarget)
+                    }
+                    onMouseLeave={handleLoadoutCardLeave}
                     className={`px-3 py-2 rounded border text-left transition-all cursor-pointer ${
                       active
                         ? 'faction-slot-active'
-                        : 'bg-[#070b12]/90 border-slate-800 text-slate-300 hover:border-slate-600'
+                        : 'bg-[#070b12]/90 border-slate-800 text-slate-300 hover:border-slate-500'
                     }`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-display text-[clamp(0.76rem,0.88vw,0.96rem)] font-extrabold break-words">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-[clamp(0.76rem,0.88vw,0.96rem)] font-extrabold truncate">
                         {t(`weapon_name_${wType}`)}
                       </span>
                       <span
-                        className={`text-[clamp(0.62rem,0.72vw,0.78rem)] font-mono-tabular font-bold shrink-0 ${
-                          isMercenaryTheme ? 'text-amber-300' : 'text-sky-300'
+                        className={`text-[clamp(0.56rem,0.66vw,0.72rem)] font-mono-tabular font-bold shrink-0 px-1.5 py-0.5 border ${
+                          isMercenaryTheme
+                            ? 'text-amber-200 bg-orange-950/60 border-orange-500/40'
+                            : 'text-sky-200 bg-sky-950/60 border-sky-500/40'
                         }`}
                       >
-                        {t('mech_reload_prefix')} {spec.reloadDuration}s
+                        {t(summary.ammoTagKey)}
                       </span>
                     </div>
-                    <div className="text-[clamp(0.64rem,0.74vw,0.82rem)] font-mono-tabular text-slate-100 break-words leading-snug mt-1">
-                      {t(`weapon_short_${wType}`)} | {spec.magazineSize}
-                      {t('mech_ammo_unit')} | {t('stat_dmg_label')}:{' '}
-                      {spec.projectile.damage} | {t(`weapon_fire_type_${wType}`)}
+                    <div className="grid grid-cols-2 gap-3 mt-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
+                          {t('card_mini_firepower')}
+                        </span>
+                        <div className="flex-1 h-1.5 bg-slate-900 border border-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full ${
+                              isMercenaryTheme ? 'bg-amber-400' : 'bg-sky-400'
+                            }`}
+                            style={{ width: `${summary.firepowerPct}%` }}
+                          />
+                        </div>
+                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-200 shrink-0">
+                          {summary.damage}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
+                          {t('card_mini_reload')}
+                        </span>
+                        <div className="flex-1 h-1.5 bg-slate-900 border border-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-400"
+                            style={{ width: `${summary.reloadSpeedPct}%` }}
+                          />
+                        </div>
+                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-200 shrink-0">
+                          {summary.reloadDuration.toFixed(1)}s
+                        </span>
+                      </div>
                     </div>
                   </button>
                 );
@@ -1870,7 +2140,10 @@ export default function App() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div
+              className="grid grid-cols-1 md:grid-cols-3 gap-3"
+              onMouseLeave={handleLoadoutCardLeave}
+            >
               {MAIN_FRAME_KEYS.map((fType) => {
                 const spec = MAIN_FRAMES_CONFIG[fType];
                 const active = telemetry.mainFrameType === fType;
@@ -1879,10 +2152,14 @@ export default function App() {
                     key={fType}
                     type="button"
                     onClick={() => engineRef.current?.setMainFrameType(fType)}
+                    onMouseEnter={(e) =>
+                      handleFrameCardEnter(fType, e.currentTarget)
+                    }
+                    onMouseLeave={handleLoadoutCardLeave}
                     className={`px-3.5 py-2.5 rounded border text-left transition-all cursor-pointer ${
                       active
                         ? 'faction-slot-active'
-                        : 'bg-[#070b12]/90 border-slate-800 text-slate-300 hover:border-slate-600'
+                        : 'bg-[#070b12]/90 border-slate-800 text-slate-300 hover:border-slate-500'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -2202,7 +2479,7 @@ export default function App() {
       <header
         ref={playingHeaderRef}
         style={{ display: 'none' }}
-        className="pointer-events-none fixed top-2 left-2.5 right-2.5 z-10 flex items-start justify-between"
+        className="pointer-events-none fixed top-3 left-2.5 right-2.5 z-10 flex items-start justify-between"
       >
         {/* Top-Left Compact Title (sits cleanly above the Top-Left Minimap at top-[46px]) */}
         <div className="faction-themed-panel flex items-center gap-2 px-2.5 py-1">
@@ -2451,65 +2728,6 @@ export default function App() {
                     );
                   })()}
                 </div>
-
-                {/* Tier 3 Overcharge Red Warning Countdown Banner */}
-                {telemetry.assault.overchargePhase !== 'IDLE' && (
-                  <div className="hud-clip-cyber-card flex flex-col gap-1 px-4 py-1.5 bg-rose-950/95 border-2 border-rose-500 text-rose-100 font-mono-tabular shadow-[0_0_28px_rgba(244,63,94,0.68)] min-w-[340px]">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-1.5">
-                        <AlertTriangle className="w-4 h-4 text-rose-400 animate-pulse shrink-0" />
-                        <span className="text-[clamp(0.64rem,0.76vw,0.84rem)] font-extrabold tracking-wider whitespace-nowrap">
-                          {telemetry.assault.overchargeFaction === 'corporate'
-                            ? t('faction_corporate')
-                            : t('faction_mercenary')}{' '}
-                          ·{' '}
-                          {telemetry.assault.overchargePhase === 'CHARGING'
-                            ? t('hud_assault_overcharge_alert')
-                            : t('hud_assault_overcharge_cooldown')}
-                        </span>
-                      </div>
-                      <span className="font-display text-[clamp(0.84rem,1.02vw,1.15rem)] font-extrabold text-amber-300 tracking-wider shrink-0">
-                        {telemetry.assault.overchargeTimeRemaining.toFixed(1)}s
-                      </span>
-                    </div>
-
-                    {telemetry.assault.overchargePhase === 'CHARGING' && (
-                      <>
-                        <div className="w-full h-1.5 bg-black/80 overflow-hidden border border-rose-400/60">
-                          <div
-                            className="h-full bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 transition-all duration-100"
-                            style={{
-                              width: `${Math.round(
-                                telemetry.assault.overchargeProgress * 100
-                              )}%`,
-                            }}
-                          />
-                        </div>
-                        <div className="text-[10px] font-bold text-amber-300 text-center tracking-wider">
-                          {t('hud_assault_overcharge_boost')}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {/* Base Hull 50% / 25% Damage & Artillery Tactical Alert Banner */}
-                {telemetry.assault.activeAlertKey && (
-                  <div
-                    className={`hud-clip-cyber-card flex items-center gap-2 px-4 py-1 border-2 font-mono-tabular ${
-                      telemetry.assault.activeAlertTone === 'critical'
-                        ? 'bg-rose-950/95 border-rose-500 text-rose-200 animate-pulse shadow-[0_0_22px_rgba(244,63,94,0.6)]'
-                        : telemetry.assault.activeAlertTone === 'warning'
-                        ? 'bg-amber-950/95 border-amber-400 text-amber-200 shadow-[0_0_20px_rgba(245,158,11,0.5)]'
-                        : 'bg-sky-950/95 border-cyan-400 text-cyan-200 shadow-[0_0_18px_rgba(34,211,238,0.45)]'
-                    }`}
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span className="text-[clamp(0.64rem,0.76vw,0.84rem)] font-extrabold tracking-wider whitespace-nowrap">
-                      {t(telemetry.assault.activeAlertKey)}
-                    </span>
-                  </div>
-                )}
               </>
             ) : (
               <>
@@ -2653,63 +2871,7 @@ export default function App() {
                       })}
                     </div>
                   )}
-
-                {/* [Phase 77 Requirement 5] Second-Half Outer Sector Lockdown Tactical Alert Banner (4s) */}
-                {telemetry.pvpSubMode === 'domination' &&
-                  telemetry.dominationLockdownBannerTimer > 0 && (
-                    <div className="hud-clip-cyber-card flex items-center gap-2 px-4 py-1.5 bg-amber-950/95 border-2 border-amber-400 text-amber-200 font-mono-tabular shadow-[0_0_24px_rgba(245,158,11,0.55)] animate-pulse">
-                      <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                      <span className="text-[clamp(0.68rem,0.82vw,0.92rem)] font-extrabold tracking-wider whitespace-nowrap">
-                        {t('hud_domination_lockdown_banner')}
-                      </span>
-                    </div>
-                  )}
               </>
-            )}
-
-            {/* TDM 5s Respawn Countdown & Blinking Respawn Prompt */}
-            {telemetry.isRespawnWaiting && (
-              <div className="faction-themed-panel pointer-events-auto flex flex-col items-center gap-1 px-4 py-1.5 font-mono-tabular">
-                {!telemetry.isTdmRespawnReady ? (
-                  <div className="flex items-center gap-1.5 text-[clamp(0.72rem,0.88vw,0.98rem)] font-extrabold text-rose-300 tracking-wider">
-                    <span>
-                      {t('hud_tdm_respawn_wait_msg')}{' '}
-                      {telemetry.respawnWaitTimer.toFixed(1)}s
-                    </span>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.triggerTdmRespawnIfReady()}
-                    className="faction-cta-button animate-pulse px-3.5 py-1 font-display text-[clamp(0.76rem,0.94vw,1.05rem)] font-extrabold tracking-wider cursor-pointer"
-                  >
-                    {t('ui_space_click_respawn')}
-                  </button>
-                )}
-
-                <div className="text-[clamp(0.62rem,0.74vw,0.82rem)] text-amber-300 font-bold">
-                  {t('hud_tdm_swap_hint')}
-                </div>
-              </div>
-            )}
-
-            {/* 3-Second Respawn Invincibility Shield Indicator */}
-            {!telemetry.isRespawnWaiting && telemetry.isPlayerInvincible && (
-              <div className="faction-themed-panel flex items-center gap-1.5 px-3 py-1 font-mono-tabular text-[clamp(0.64rem,0.76vw,0.84rem)] font-extrabold text-sky-300">
-                <Shield className="w-3.5 h-3.5 text-sky-400" />
-                <span>
-                  {t('hud_respawn_shield_active')} (
-                  {telemetry.playerInvincibilityTimer.toFixed(1)}s) ·{' '}
-                  {t('hud_respawn_shield_cancel_hint')}
-                </span>
-              </div>
-            )}
-
-            {/* [Phase 76 Principle 2] B-Key Lock Warning Toast when pressed during active TDM combat */}
-            {swapLockNotice && !telemetry.canSwapParts && (
-              <div className="hud-clip-cyber-card bg-black/95 border border-rose-500 px-3 py-1 font-mono-tabular text-[clamp(0.62rem,0.74vw,0.82rem)] font-extrabold text-rose-300 tracking-wide">
-                {t('hud_swap_locked_toast')}
-              </div>
             )}
           </div>
         ) : (
@@ -2795,116 +2957,6 @@ export default function App() {
                 </div>
               </div>
             )}
-
-            {/* [Phase 90 Requirement 4] Wave 10 5-Minute Mech Production Zone Staging Prep Bar */}
-            {telemetry.bossStagingPhase === 'STAGING_PREP' && (
-              <div className="hud-clip-cyber-card pointer-events-auto flex flex-col items-center gap-1.5 bg-[#08090f]/95 border-2 border-amber-400 px-5 py-2 font-mono-tabular shadow-[0_0_26px_rgba(245,158,11,0.45)]">
-                <div className="flex items-center gap-3 text-[clamp(0.72rem,0.88vw,0.98rem)] font-extrabold tracking-wider">
-                  <span className="text-amber-300">{t('boss_staging_title')}</span>
-                  <span className="px-2 py-0.5 bg-amber-500/20 border border-amber-400/70 text-amber-200 font-display text-[clamp(0.84rem,1.02vw,1.12rem)]">
-                    {formatTdmTimer(telemetry.bossPrepTimer)}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center justify-center gap-2.5 text-[clamp(0.64rem,0.76vw,0.84rem)]">
-                  <span className="text-emerald-300 font-extrabold">
-                    {t('boss_staging_swap_hint')}
-                  </span>
-                  <span className="text-slate-600">|</span>
-                  <span className="text-sky-300 font-extrabold">
-                    {t('boss_staging_ready_count')} {telemetry.bossPrepReadyCount}/
-                    {telemetry.bossPrepTotalPlayers}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.togglePlayerBossPrepReady()}
-                    className={`px-3 py-1 font-display text-[clamp(0.66rem,0.78vw,0.86rem)] font-extrabold tracking-wider cursor-pointer transition-colors ${
-                      telemetry.isPlayerBossPrepReady
-                        ? 'bg-emerald-500 text-slate-950 border border-emerald-300'
-                        : 'bg-amber-400 hover:bg-amber-300 text-slate-950 border border-amber-200'
-                    }`}
-                  >
-                    {telemetry.isPlayerBossPrepReady
-                      ? t('boss_staging_ready_done')
-                      : t('boss_staging_ready_btn')}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* [Phase 84 & Phase 88] Tactical Boss Alert Banner (Entry / Reinforcements / Aerial Takeoff / Shockwave Landing) */}
-            {telemetry.bossAlertBannerType !== null && (
-              <div className="hud-clip-cyber-card flex items-center gap-2.5 px-5 py-1.5 bg-rose-950/95 border-2 border-amber-400 text-amber-200 font-mono-tabular shadow-[0_0_28px_rgba(244,63,94,0.75)] animate-pulse">
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                <span className="text-[clamp(0.7rem,0.86vw,0.96rem)] font-extrabold tracking-widest whitespace-nowrap">
-                  {telemetry.bossAlertBannerType === 'entry'
-                    ? t('boss_entry_alert_banner')
-                    : telemetry.bossAlertBannerType === 'takeoff'
-                    ? t('boss_takeoff_alert_banner')
-                    : telemetry.bossAlertBannerType === 'landing'
-                    ? t('boss_landing_alert_banner')
-                    : t('boss_reinforce_alert_banner')}
-                </span>
-              </div>
-            )}
-
-            {/* 60s WAVE_CLEAR_WAIT Banner + B-Key Swap Unlocked + F5 Immediate Start */}
-            {telemetry.survivalPhase === 'WAVE_CLEAR_WAIT' && (
-              <div className="hud-clip-cyber-card pointer-events-auto flex flex-col items-center gap-1 bg-black/92 border-2 border-amber-400 px-3.5 py-1.5 font-mono-tabular shadow-[0_0_20px_rgba(245,158,11,0.5)]">
-                <div className="flex items-center gap-1.5 text-[clamp(0.72rem,0.88vw,0.98rem)] font-extrabold text-amber-300 tracking-wider">
-                  <span>
-                    {t('status_wave')} {telemetry.currentWave}{' '}
-                    {t('hud_wave_clear_wait_msg')}{' '}
-                    {telemetry.waveIntermissionTimer.toFixed(1)}s
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 text-[clamp(0.62rem,0.74vw,0.82rem)] text-white">
-                  <span className="text-emerald-300 font-extrabold">
-                    {t('hud_wave_clear_swap_hint')}
-                  </span>
-                  <span className="text-slate-500">·</span>
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.skipWaitTimer()}
-                    className="px-2 py-0.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold cursor-pointer"
-                  >
-                    {t('ui_f5_start_now')}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* 60s RESPAWN_WAIT Banner + B-Key Swap Unlocked + F5 Immediate Respawn */}
-            {telemetry.survivalPhase === 'RESPAWN_WAIT' && (
-              <div className="hud-clip-cyber-card pointer-events-auto flex flex-col items-center gap-1 bg-black/92 border-2 border-rose-400 px-3.5 py-1.5 font-mono-tabular shadow-[0_0_20px_rgba(244,63,94,0.55)]">
-                <div className="flex items-center gap-1.5 text-[clamp(0.72rem,0.88vw,0.98rem)] font-extrabold text-rose-300 tracking-wider">
-                  <span>
-                    {t('hud_surv_respawn_wait_msg')}{' '}
-                    {telemetry.respawnWaitTimer.toFixed(1)}s (
-                    {t('hud_surv_remaining_lives')} {telemetry.survivalLives})
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 text-[clamp(0.62rem,0.74vw,0.82rem)] text-white">
-                  <span className="text-amber-300 font-extrabold">
-                    {t('hud_surv_respawn_swap_hint')}
-                  </span>
-                  <span className="text-slate-500">·</span>
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.skipWaitTimer()}
-                    className="px-2 py-0.5 rounded bg-rose-400 hover:bg-rose-300 text-slate-950 font-extrabold cursor-pointer"
-                  >
-                    {t('ui_f5_respawn_now')}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* B-Key Lock Warning Toast when pressed during active Survival combat */}
-            {swapLockNotice && !telemetry.canSwapParts && (
-              <div className="hud-clip-cyber-card bg-black/95 border border-rose-500 px-3 py-1 font-mono-tabular text-[clamp(0.62rem,0.74vw,0.82rem)] font-extrabold text-rose-300 tracking-wide">
-                {t('hud_swap_locked_toast')}
-              </div>
-            )}
           </div>
         )}
 
@@ -2983,6 +3035,127 @@ export default function App() {
           )}
         </div>
       </header>
+
+      {/* =====================================================================
+          TIER 2 SAFE ZONE (top: 94px, z-15): 1-Line Tactical Feed Dedicated Layer
+          (Assault Overcharge / Base Damage / Artillery, Domination Lockdown,
+           Boss Tactical Maneuvers, Respawn Shield, & [B] Lock Notice)
+         ===================================================================== */}
+      {uiGameState === 'PLAYING' && (
+        <div
+          className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-[15] flex flex-col items-center gap-1.5 ${
+            telemetry.gameMode === 'survival' && telemetry.bossActive
+              ? 'top-[122px]'
+              : 'top-[94px]'
+          }`}
+        >
+          {/* Assault Tier 3 Overcharge Compact Warning Strip */}
+          {telemetry.gameMode === 'tdm' &&
+            telemetry.pvpSubMode === 'assault' &&
+            telemetry.assault &&
+            telemetry.assault.overchargePhase !== 'IDLE' && (
+              <div className="qv-intermission-bar flex flex-col gap-0.5 px-5 py-1 border-y border-rose-500/80 text-rose-100 font-mono-tabular min-w-[320px]">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-rose-400 animate-pulse shrink-0" />
+                    <span className="text-[clamp(0.62rem,0.74vw,0.8rem)] font-extrabold tracking-wider whitespace-nowrap">
+                      {telemetry.assault.overchargeFaction === 'corporate'
+                        ? t('faction_corporate')
+                        : t('faction_mercenary')}{' '}
+                      ·{' '}
+                      {telemetry.assault.overchargePhase === 'CHARGING'
+                        ? t('hud_assault_overcharge_alert')
+                        : t('hud_assault_overcharge_cooldown')}
+                    </span>
+                  </div>
+                  <span className="font-display text-[clamp(0.76rem,0.92vw,1.02rem)] font-extrabold text-amber-300 tracking-wider shrink-0">
+                    {telemetry.assault.overchargeTimeRemaining.toFixed(1)}s
+                  </span>
+                </div>
+                {telemetry.assault.overchargePhase === 'CHARGING' && (
+                  <div className="w-full h-[2px] bg-black/75 overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 transition-all duration-100"
+                      style={{
+                        width: `${Math.round(
+                          telemetry.assault.overchargeProgress * 100
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+          {/* Assault Base Hull Damage & Artillery 1-Line Feed */}
+          {telemetry.gameMode === 'tdm' &&
+            telemetry.pvpSubMode === 'assault' &&
+            telemetry.assault &&
+            telemetry.assault.activeAlertKey && (
+              <div
+                className={`qv-intermission-bar flex items-center gap-2 px-5 py-1 border-y font-mono-tabular ${
+                  telemetry.assault.activeAlertTone === 'critical'
+                    ? 'border-rose-500/85 text-rose-200 animate-pulse'
+                    : telemetry.assault.activeAlertTone === 'warning'
+                    ? 'border-amber-400/85 text-amber-200'
+                    : 'border-cyan-400/85 text-cyan-200'
+                }`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span className="text-[clamp(0.62rem,0.74vw,0.8rem)] font-extrabold tracking-wider whitespace-nowrap">
+                  {t(telemetry.assault.activeAlertKey)}
+                </span>
+              </div>
+            )}
+
+          {/* Domination Second-Half Outer Sector Lockdown 1-Line Feed */}
+          {telemetry.gameMode === 'tdm' &&
+            telemetry.pvpSubMode === 'domination' &&
+            telemetry.dominationLockdownBannerTimer > 0 && (
+              <div className="qv-intermission-bar flex items-center gap-2 px-5 py-1 border-y border-amber-400/85 text-amber-200 font-mono-tabular animate-pulse">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="text-[clamp(0.64rem,0.78vw,0.86rem)] font-extrabold tracking-wider whitespace-nowrap">
+                  {t('hud_domination_lockdown_banner')}
+                </span>
+              </div>
+            )}
+
+          {/* Boss Tactical Maneuver 1-Line Feed (Takeoff / Landing / Reinforcement; Entry uses Tier 3 Crimson Wing Banner) */}
+          {telemetry.gameMode === 'survival' &&
+            telemetry.bossAlertBannerType !== null &&
+            telemetry.bossAlertBannerType !== 'entry' && (
+              <div className="qv-intermission-bar flex items-center gap-2 px-5 py-1 border-y border-rose-500/85 text-amber-200 font-mono-tabular animate-pulse">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="text-[clamp(0.64rem,0.78vw,0.86rem)] font-extrabold tracking-widest whitespace-nowrap">
+                  {telemetry.bossAlertBannerType === 'takeoff'
+                    ? t('boss_takeoff_alert_banner')
+                    : telemetry.bossAlertBannerType === 'landing'
+                    ? t('boss_landing_alert_banner')
+                    : t('boss_reinforce_alert_banner')}
+                </span>
+              </div>
+            )}
+
+          {/* Respawn Invincibility Shield 1-Line Indicator */}
+          {!telemetry.isRespawnWaiting && telemetry.isPlayerInvincible && (
+            <div className="qv-intermission-bar flex items-center gap-1.5 px-4 py-1 border-y border-sky-400/70 font-mono-tabular text-[clamp(0.62rem,0.72vw,0.78rem)] font-extrabold text-sky-300 whitespace-nowrap">
+              <Shield className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span>
+                {t('hud_respawn_shield_active')} (
+                {telemetry.playerInvincibilityTimer.toFixed(1)}s) ·{' '}
+                {t('hud_respawn_shield_cancel_hint')}
+              </span>
+            </div>
+          )}
+
+          {/* [B] Armory Swap Locked 1-Line Notice */}
+          {swapLockNotice && !telemetry.canSwapParts && (
+            <div className="qv-intermission-bar px-4 py-1 border-y border-rose-500/85 font-mono-tabular text-[clamp(0.62rem,0.72vw,0.78rem)] font-extrabold text-rose-300 tracking-wide whitespace-nowrap">
+              {t('hud_swap_locked_toast')}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* =====================================================================
           IN-GAME RUNTIME WEAPON / MAIN FRAME SWAP OVERLAY ('SWAP_MENU' via 'B' Key)
@@ -3108,37 +3281,73 @@ export default function App() {
               </span>
             </div>
 
-            <div className="flex flex-col gap-1.5">
+            <div
+              className="flex flex-col gap-1.5"
+              onMouseLeave={handleLoadoutCardLeave}
+            >
               {WEAPON_KEYS.map((wType) => {
-                const spec = WEAPONS_CONFIG[wType];
+                const summary = computeWeaponCardSummary(wType);
                 const active = telemetry.leftWeapon.id === wType;
                 return (
                   <button
                     key={wType}
                     type="button"
                     onClick={() => engineRef.current?.setLeftWeaponType(wType)}
+                    onMouseEnter={(e) =>
+                      handleWeaponCardEnter('left', wType, e.currentTarget)
+                    }
+                    onMouseLeave={handleLoadoutCardLeave}
                     className={`px-3 py-2 rounded border text-left transition-all cursor-pointer ${
                       active
                         ? 'faction-slot-active'
-                        : 'bg-[#070b12]/90 border-slate-800 text-slate-300 hover:border-slate-600'
+                        : 'bg-[#070b12]/90 border-slate-800 text-slate-300 hover:border-slate-500'
                     }`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-display text-[clamp(0.76rem,0.88vw,0.96rem)] font-extrabold break-words">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-[clamp(0.76rem,0.88vw,0.96rem)] font-extrabold truncate">
                         {t(`weapon_name_${wType}`)}
                       </span>
                       <span
-                        className={`text-[clamp(0.62rem,0.72vw,0.78rem)] font-mono-tabular font-bold shrink-0 ${
-                          isMercenaryTheme ? 'text-amber-300' : 'text-cyan-300'
+                        className={`text-[clamp(0.56rem,0.66vw,0.72rem)] font-mono-tabular font-bold shrink-0 px-1.5 py-0.5 border ${
+                          isMercenaryTheme
+                            ? 'text-amber-200 bg-orange-950/60 border-orange-500/40'
+                            : 'text-cyan-200 bg-cyan-950/60 border-cyan-500/40'
                         }`}
                       >
-                        {t('mech_reload_prefix')} {spec.reloadDuration}s
+                        {t(summary.ammoTagKey)}
                       </span>
                     </div>
-                    <div className="text-[clamp(0.64rem,0.74vw,0.82rem)] font-mono-tabular text-slate-100 break-words leading-snug mt-1">
-                      {t(`weapon_short_${wType}`)} | {spec.magazineSize}
-                      {t('mech_ammo_unit')} | {t('stat_dmg_label')}:{' '}
-                      {spec.projectile.damage} | {t(`weapon_fire_type_${wType}`)}
+                    <div className="grid grid-cols-2 gap-3 mt-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
+                          {t('card_mini_firepower')}
+                        </span>
+                        <div className="flex-1 h-1.5 bg-slate-900 border border-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full ${
+                              isMercenaryTheme ? 'bg-amber-400' : 'bg-cyan-400'
+                            }`}
+                            style={{ width: `${summary.firepowerPct}%` }}
+                          />
+                        </div>
+                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-200 shrink-0">
+                          {summary.damage}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
+                          {t('card_mini_reload')}
+                        </span>
+                        <div className="flex-1 h-1.5 bg-slate-900 border border-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-400"
+                            style={{ width: `${summary.reloadSpeedPct}%` }}
+                          />
+                        </div>
+                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-200 shrink-0">
+                          {summary.reloadDuration.toFixed(1)}s
+                        </span>
+                      </div>
                     </div>
                   </button>
                 );
@@ -3174,37 +3383,73 @@ export default function App() {
               </span>
             </div>
 
-            <div className="flex flex-col gap-1.5">
+            <div
+              className="flex flex-col gap-1.5"
+              onMouseLeave={handleLoadoutCardLeave}
+            >
               {WEAPON_KEYS.map((wType) => {
-                const spec = WEAPONS_CONFIG[wType];
+                const summary = computeWeaponCardSummary(wType);
                 const active = telemetry.rightWeapon.id === wType;
                 return (
                   <button
                     key={wType}
                     type="button"
                     onClick={() => engineRef.current?.setRightWeaponType(wType)}
+                    onMouseEnter={(e) =>
+                      handleWeaponCardEnter('right', wType, e.currentTarget)
+                    }
+                    onMouseLeave={handleLoadoutCardLeave}
                     className={`px-3 py-2 rounded border text-left transition-all cursor-pointer ${
                       active
                         ? 'faction-slot-active'
-                        : 'bg-[#070b12]/90 border-slate-800 text-slate-300 hover:border-slate-600'
+                        : 'bg-[#070b12]/90 border-slate-800 text-slate-300 hover:border-slate-500'
                     }`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-display text-[clamp(0.76rem,0.88vw,0.96rem)] font-extrabold break-words">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-[clamp(0.76rem,0.88vw,0.96rem)] font-extrabold truncate">
                         {t(`weapon_name_${wType}`)}
                       </span>
                       <span
-                        className={`text-[clamp(0.62rem,0.72vw,0.78rem)] font-mono-tabular font-bold shrink-0 ${
-                          isMercenaryTheme ? 'text-amber-300' : 'text-sky-300'
+                        className={`text-[clamp(0.56rem,0.66vw,0.72rem)] font-mono-tabular font-bold shrink-0 px-1.5 py-0.5 border ${
+                          isMercenaryTheme
+                            ? 'text-amber-200 bg-orange-950/60 border-orange-500/40'
+                            : 'text-sky-200 bg-sky-950/60 border-sky-500/40'
                         }`}
                       >
-                        {t('mech_reload_prefix')} {spec.reloadDuration}s
+                        {t(summary.ammoTagKey)}
                       </span>
                     </div>
-                    <div className="text-[clamp(0.64rem,0.74vw,0.82rem)] font-mono-tabular text-slate-100 break-words leading-snug mt-1">
-                      {t(`weapon_short_${wType}`)} | {spec.magazineSize}
-                      {t('mech_ammo_unit')} | {t('stat_dmg_label')}:{' '}
-                      {spec.projectile.damage} | {t(`weapon_fire_type_${wType}`)}
+                    <div className="grid grid-cols-2 gap-3 mt-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
+                          {t('card_mini_firepower')}
+                        </span>
+                        <div className="flex-1 h-1.5 bg-slate-900 border border-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full ${
+                              isMercenaryTheme ? 'bg-amber-400' : 'bg-sky-400'
+                            }`}
+                            style={{ width: `${summary.firepowerPct}%` }}
+                          />
+                        </div>
+                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-200 shrink-0">
+                          {summary.damage}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
+                          {t('card_mini_reload')}
+                        </span>
+                        <div className="flex-1 h-1.5 bg-slate-900 border border-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-400"
+                            style={{ width: `${summary.reloadSpeedPct}%` }}
+                          />
+                        </div>
+                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-200 shrink-0">
+                          {summary.reloadDuration.toFixed(1)}s
+                        </span>
+                      </div>
                     </div>
                   </button>
                 );
@@ -3274,7 +3519,10 @@ export default function App() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div
+              className="grid grid-cols-1 md:grid-cols-3 gap-3"
+              onMouseLeave={handleLoadoutCardLeave}
+            >
               {MAIN_FRAME_KEYS.map((fType) => {
                 const spec = MAIN_FRAMES_CONFIG[fType];
                 const active = telemetry.mainFrameType === fType;
@@ -3283,10 +3531,14 @@ export default function App() {
                     key={fType}
                     type="button"
                     onClick={() => engineRef.current?.setMainFrameType(fType)}
+                    onMouseEnter={(e) =>
+                      handleFrameCardEnter(fType, e.currentTarget)
+                    }
+                    onMouseLeave={handleLoadoutCardLeave}
                     className={`px-3.5 py-2.5 rounded border text-left transition-all cursor-pointer ${
                       active
                         ? 'faction-slot-active'
-                        : 'bg-[#070b12]/90 border-slate-800 text-slate-300 hover:border-slate-600'
+                        : 'bg-[#070b12]/90 border-slate-800 text-slate-300 hover:border-slate-500'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
