@@ -147,32 +147,29 @@ export class DeathRespawnOverlay {
 
     this.rootEl.appendChild(this.impactWrapEl);
 
-    // Stage 3: Ultra-slim 1-row bottom respawn strip (bottom: 112px, height 58px, max-width 620px)
+    // Stage 3: Ultra-slim 1-row bottom respawn strip dynamically coupled above bottom HUD (>=24px clearance)
     this.stripWrapEl = document.createElement('div');
-    this.stripWrapEl.className = 'qv-respawn-strip';
+    this.stripWrapEl.className = 'qv-respawn-strip sv-panel sv-panel-sm sv-tabular';
     this.stripWrapEl.style.position = 'absolute';
-    this.stripWrapEl.style.bottom = '112px';
+    this.stripWrapEl.style.bottom = 'var(--sv-death-strip-bottom)';
     this.stripWrapEl.style.left = '50%';
     this.stripWrapEl.style.width = 'min(620px, 94vw)';
-    this.stripWrapEl.style.height = '58px';
+    this.stripWrapEl.style.height = '56px';
     this.stripWrapEl.style.display = 'flex';
     this.stripWrapEl.style.alignItems = 'center';
     this.stripWrapEl.style.justifyContent = 'space-between';
     this.stripWrapEl.style.gap = '12px';
     this.stripWrapEl.style.padding = '0 16px';
-    this.stripWrapEl.style.background =
-      'linear-gradient(90deg, rgba(15, 7, 11, 0.88) 0%, rgba(8, 12, 20, 0.9) 50%, rgba(6, 15, 22, 0.88) 100%)';
-    this.stripWrapEl.style.borderTop = '1px solid rgba(239, 68, 68, 0.45)';
-    this.stripWrapEl.style.borderBottom = '1px solid rgba(148, 163, 184, 0.25)';
-    this.stripWrapEl.style.borderLeft = '2px solid rgba(239, 68, 68, 0.85)';
-    this.stripWrapEl.style.borderRight = '2px solid rgba(6, 182, 212, 0.85)';
-    this.stripWrapEl.style.boxShadow =
-      '0 8px 26px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.06)';
+    this.stripWrapEl.style.backgroundColor = 'var(--sv-bg-hud)';
+    this.stripWrapEl.style.borderTop = '1px solid rgba(239, 68, 68, 0.48)';
+    this.stripWrapEl.style.borderBottom = '1px solid var(--sv-hairline)';
+    this.stripWrapEl.style.borderLeft = '2px solid var(--sv-critical)';
+    this.stripWrapEl.style.borderRight = '2px solid var(--sv-accent)';
     this.stripWrapEl.style.pointerEvents = 'none';
     this.stripWrapEl.style.opacity = '0';
     this.stripWrapEl.style.transform = 'translate(-50%, 8px)';
 
-    // Left block: Red status dot + status label + concise killer / reserve lives
+    // Left block: Red status strip + status label + concise killer / reserve lives
     const leftBlock = document.createElement('div');
     leftBlock.style.display = 'flex';
     leftBlock.style.alignItems = 'center';
@@ -180,15 +177,13 @@ export class DeathRespawnOverlay {
     leftBlock.style.minWidth = '0';
     leftBlock.style.flex = '1 1 0';
 
-    const statusDot = document.createElement('span');
-    statusDot.className = 'animate-pulse';
-    statusDot.style.width = '8px';
-    statusDot.style.height = '8px';
-    statusDot.style.borderRadius = '9999px';
-    statusDot.style.backgroundColor = '#ef4444';
-    statusDot.style.boxShadow = '0 0 10px rgba(239, 68, 68, 0.9)';
-    statusDot.style.flexShrink = '0';
-    leftBlock.appendChild(statusDot);
+    const statusBar = document.createElement('span');
+    statusBar.className = 'sv-alert-blink';
+    statusBar.style.width = '3px';
+    statusBar.style.height = '26px';
+    statusBar.style.backgroundColor = 'var(--sv-critical)';
+    statusBar.style.flexShrink = '0';
+    leftBlock.appendChild(statusBar);
 
     const leftTextCol = document.createElement('div');
     leftTextCol.style.display = 'flex';
@@ -211,7 +206,7 @@ export class DeathRespawnOverlay {
     topMetaRow.appendChild(this.stripStatusEl);
 
     this.stripLivesWrapEl = document.createElement('span');
-    this.stripLivesWrapEl.className = 'font-mono-tabular';
+    this.stripLivesWrapEl.className = 'font-mono-tabular sv-tabular';
     this.stripLivesWrapEl.style.fontSize = '10px';
     this.stripLivesWrapEl.style.fontWeight = '700';
     this.stripLivesWrapEl.style.color = '#6ee7b7';
@@ -222,10 +217,10 @@ export class DeathRespawnOverlay {
     leftTextCol.appendChild(topMetaRow);
 
     this.stripKillerEl = document.createElement('span');
-    this.stripKillerEl.className = 'font-mono-tabular';
+    this.stripKillerEl.className = 'font-mono-tabular sv-tabular';
     this.stripKillerEl.style.fontSize = '12px';
     this.stripKillerEl.style.fontWeight = '700';
-    this.stripKillerEl.style.color = '#e2e8f0';
+    this.stripKillerEl.style.color = 'var(--sv-text-primary)';
     this.stripKillerEl.style.whiteSpace = 'nowrap';
     this.stripKillerEl.style.overflow = 'hidden';
     this.stripKillerEl.style.textOverflow = 'ellipsis';
@@ -253,16 +248,15 @@ export class DeathRespawnOverlay {
     this.stripRedeployLabelEl.style.fontSize = '11px';
     this.stripRedeployLabelEl.style.fontWeight = '700';
     this.stripRedeployLabelEl.style.letterSpacing = '0.12em';
-    this.stripRedeployLabelEl.style.color = '#94a3b8';
+    this.stripRedeployLabelEl.style.color = 'var(--sv-text-muted)';
     this.stripCenterCountdownWrapEl.appendChild(this.stripRedeployLabelEl);
 
     this.stripTimerEl = document.createElement('span');
-    this.stripTimerEl.className = 'font-mono-tabular';
+    this.stripTimerEl.className = 'font-mono-tabular sv-tabular';
     this.stripTimerEl.style.fontSize = '22px';
     this.stripTimerEl.style.fontWeight = '800';
     this.stripTimerEl.style.lineHeight = '1';
     this.stripTimerEl.style.color = '#ffffff';
-    this.stripTimerEl.style.textShadow = '0 0 12px rgba(248, 113, 113, 0.55)';
     this.stripTimerEl.style.minWidth = '64px';
     this.stripTimerEl.style.textAlign = 'right';
     this.stripCenterCountdownWrapEl.appendChild(this.stripTimerEl);
@@ -273,16 +267,15 @@ export class DeathRespawnOverlay {
     this.stripF5BtnEl = document.createElement('button');
     this.stripF5BtnEl.type = 'button';
     this.stripF5BtnEl.className =
-      'font-mono-tabular cursor-pointer transition-colors';
+      'sv-btn font-mono-tabular sv-tabular cursor-pointer';
     this.stripF5BtnEl.style.display = 'none';
     this.stripF5BtnEl.style.pointerEvents = 'auto';
     this.stripF5BtnEl.style.padding = '5px 10px';
     this.stripF5BtnEl.style.fontSize = '11px';
     this.stripF5BtnEl.style.fontWeight = '800';
     this.stripF5BtnEl.style.letterSpacing = '0.06em';
-    this.stripF5BtnEl.style.color = '#090d16';
-    this.stripF5BtnEl.style.backgroundColor = '#fb7185';
-    this.stripF5BtnEl.style.border = '1px solid #fecdd3';
+    this.stripF5BtnEl.style.borderLeftColor = 'var(--sv-critical)';
+    this.stripF5BtnEl.style.color = '#fecdd3';
     this.stripF5BtnEl.style.whiteSpace = 'nowrap';
     this.stripF5BtnEl.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -294,17 +287,13 @@ export class DeathRespawnOverlay {
     this.stripReadyBtnEl = document.createElement('button');
     this.stripReadyBtnEl.type = 'button';
     this.stripReadyBtnEl.className =
-      'font-display animate-pulse cursor-pointer transition-colors';
+      'sv-btn-primary font-display cursor-pointer';
     this.stripReadyBtnEl.style.display = 'none';
     this.stripReadyBtnEl.style.pointerEvents = 'auto';
     this.stripReadyBtnEl.style.padding = '6px 14px';
     this.stripReadyBtnEl.style.fontSize = '12px';
     this.stripReadyBtnEl.style.fontWeight = '800';
     this.stripReadyBtnEl.style.letterSpacing = '0.1em';
-    this.stripReadyBtnEl.style.color = '#020617';
-    this.stripReadyBtnEl.style.backgroundColor = '#22d3ee';
-    this.stripReadyBtnEl.style.border = '1px solid #a5f3fc';
-    this.stripReadyBtnEl.style.boxShadow = '0 0 14px rgba(34, 211, 238, 0.55)';
     this.stripReadyBtnEl.style.whiteSpace = 'nowrap';
     this.stripReadyBtnEl.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -314,7 +303,7 @@ export class DeathRespawnOverlay {
 
     this.stripWrapEl.appendChild(centerBlock);
 
-    // Right block: Cyan-bordered [B] Field Armory badge (pointer-events: auto)
+    // Right block: Faction-accented [B] Field Armory badge (pointer-events: auto)
     const rightBlock = document.createElement('div');
     rightBlock.style.display = 'flex';
     rightBlock.style.alignItems = 'center';
@@ -324,26 +313,14 @@ export class DeathRespawnOverlay {
     this.stripSwapBtnEl = document.createElement('button');
     this.stripSwapBtnEl.type = 'button';
     this.stripSwapBtnEl.className =
-      'font-mono-tabular cursor-pointer transition-colors';
+      'sv-btn font-mono-tabular sv-tabular cursor-pointer';
     this.stripSwapBtnEl.style.pointerEvents = 'auto';
-    this.stripSwapBtnEl.style.padding = '6px 11px';
+    this.stripSwapBtnEl.style.padding = '5px 11px';
     this.stripSwapBtnEl.style.fontSize = '11px';
     this.stripSwapBtnEl.style.fontWeight = '800';
     this.stripSwapBtnEl.style.letterSpacing = '0.06em';
-    this.stripSwapBtnEl.style.color = '#67e8f9';
-    this.stripSwapBtnEl.style.backgroundColor = 'rgba(6, 182, 212, 0.12)';
-    this.stripSwapBtnEl.style.border = '1px solid #06b6d4';
-    this.stripSwapBtnEl.style.boxShadow =
-      'inset 0 0 10px rgba(6, 182, 212, 0.16)';
+    this.stripSwapBtnEl.style.color = 'var(--sv-accent-text)';
     this.stripSwapBtnEl.style.whiteSpace = 'nowrap';
-    this.stripSwapBtnEl.addEventListener('mouseenter', () => {
-      this.stripSwapBtnEl.style.backgroundColor = 'rgba(6, 182, 212, 0.26)';
-      this.stripSwapBtnEl.style.color = '#ecfeff';
-    });
-    this.stripSwapBtnEl.addEventListener('mouseleave', () => {
-      this.stripSwapBtnEl.style.backgroundColor = 'rgba(6, 182, 212, 0.12)';
-      this.stripSwapBtnEl.style.color = '#67e8f9';
-    });
     this.stripSwapBtnEl.addEventListener('click', (e) => {
       e.stopPropagation();
       this.callbacks.onOpenSwapMenu();
@@ -359,7 +336,7 @@ export class DeathRespawnOverlay {
     progressTrack.style.right = '0';
     progressTrack.style.bottom = '0';
     progressTrack.style.height = '3px';
-    progressTrack.style.backgroundColor = 'rgba(15, 23, 42, 0.85)';
+    progressTrack.style.backgroundColor = 'rgba(3, 6, 12, 0.9)';
     progressTrack.style.pointerEvents = 'none';
 
     this.stripProgressFillEl = document.createElement('div');
@@ -367,7 +344,7 @@ export class DeathRespawnOverlay {
     this.stripProgressFillEl.style.height = '100%';
     this.stripProgressFillEl.style.transformOrigin = 'left center';
     this.stripProgressFillEl.style.background =
-      'linear-gradient(90deg, #ef4444 0%, #f97316 55%, #06b6d4 100%)';
+      'linear-gradient(90deg, var(--sv-critical) 0%, var(--sv-warn) 55%, var(--sv-accent) 100%)';
     this.stripProgressFillEl.style.transform = 'scaleX(1)';
     progressTrack.appendChild(this.stripProgressFillEl);
 

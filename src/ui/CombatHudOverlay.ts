@@ -269,10 +269,10 @@ export class CombatHudOverlay {
 
   private renderMinimapLegend(): void {
     this.minimapLegendRowEl.innerHTML = `
-      <span class="flex items-center gap-1 text-emerald-300"><i class="inline-block w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_5px_#34d399]"></i>${t('hud_minimap_you')}</span>
-      <span class="flex items-center gap-1 text-sky-300"><i class="inline-block w-2 h-2 rounded-full bg-sky-400 shadow-[0_0_5px_#38bdf8]"></i>${t('hud_minimap_ally')}</span>
-      <span class="flex items-center gap-1 text-rose-300"><i class="inline-block w-2 h-2 rounded-full bg-rose-500 shadow-[0_0_5px_#f43f5e]"></i>${t('hud_minimap_hostile')}</span>
-      <span class="flex items-center gap-1 text-slate-300"><i class="inline-block w-2 h-2 bg-slate-400"></i>${t('hud_minimap_cover')}</span>
+      <span class="flex items-center justify-center gap-1 text-emerald-300 whitespace-nowrap"><i class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"></i>${t('hud_minimap_you')}</span>
+      <span class="flex items-center justify-center gap-1 text-sky-300 whitespace-nowrap"><i class="inline-block w-1.5 h-1.5 rounded-full bg-sky-400"></i>${t('hud_minimap_ally')}</span>
+      <span class="flex items-center justify-center gap-1 text-rose-300 whitespace-nowrap"><i class="inline-block w-1.5 h-1.5 rounded-full bg-rose-500"></i>${t('hud_minimap_hostile')}</span>
+      <span class="flex items-center justify-center gap-1 text-slate-300 whitespace-nowrap"><i class="inline-block w-1.5 h-1.5 bg-slate-400"></i>${t('hud_minimap_cover')}</span>
     `;
   }
 
@@ -286,27 +286,27 @@ export class CombatHudOverlay {
     this.overlayRoot.className = isMerc ? 'theme-mercenary' : 'theme-corporate';
 
     this.minimapTitleEl.className = isMerc
-      ? 'font-display font-extrabold tracking-widest text-orange-400 hud-glow-amber'
-      : 'font-display font-extrabold tracking-widest text-cyan-300 hud-glow-cyan';
+      ? 'font-display font-extrabold tracking-widest text-amber-300'
+      : 'font-display font-extrabold tracking-widest text-cyan-300';
 
     this.minimapIsoPlaneEl.style.border = isMerc
-      ? '2.5px solid rgba(249, 115, 22, 0.94)'
-      : '2.5px solid rgba(34, 211, 238, 0.92)';
+      ? '1px solid rgba(245, 158, 11, 0.72)'
+      : '1px solid rgba(56, 189, 248, 0.72)';
     this.minimapIsoPlaneEl.style.boxShadow = isMerc
-      ? '0 0 20px rgba(249, 115, 22, 0.42), inset 0 0 14px rgba(234, 88, 12, 0.28)'
-      : '0 0 20px rgba(34, 211, 238, 0.42), inset 0 0 14px rgba(14, 165, 233, 0.25)';
+      ? '0 0 12px rgba(245, 158, 11, 0.26), inset 0 0 10px rgba(245, 158, 11, 0.16)'
+      : '0 0 12px rgba(56, 189, 248, 0.26), inset 0 0 10px rgba(6, 182, 212, 0.16)';
 
     this.thrusterTitleEl.className = isMerc
-      ? 'font-display font-extrabold tracking-wider text-orange-400 whitespace-nowrap'
+      ? 'font-display font-extrabold tracking-wider text-amber-300 whitespace-nowrap'
       : 'font-display font-extrabold tracking-wider text-cyan-300 whitespace-nowrap';
 
     this.killsReadoutEl.className = isMerc
-      ? 'text-orange-400 font-extrabold tracking-wider whitespace-nowrap shrink-0'
+      ? 'text-amber-300 font-extrabold tracking-wider whitespace-nowrap shrink-0'
       : 'text-cyan-300 font-extrabold tracking-wider whitespace-nowrap shrink-0';
 
     this.crosshairOuterRing.style.border = isMerc
-      ? '1.5px dashed rgba(249, 115, 22, 0.78)'
-      : '1.5px dashed rgba(34, 211, 238, 0.7)';
+      ? '1.5px dashed rgba(245, 158, 11, 0.78)'
+      : '1.5px dashed rgba(56, 189, 248, 0.72)';
   }
 
   public setUIState(state: GameState): void {
@@ -359,41 +359,40 @@ export class CombatHudOverlay {
     const card = document.createElement('div');
     card.id = 'minimap-container';
     card.className =
-      'hud-clip-cyber-card faction-themed-panel fixed top-[44px] left-[10px] w-[312px] max-w-[312px] overflow-hidden bg-black/88 border-2 border-cyan-400/90 px-2.5 py-1.5 font-mono-tabular select-none shadow-[0_0_22px_rgba(34,211,238,0.34)]';
+      'sv-bracket-frame fixed top-[42px] left-[10px] w-[304px] max-w-[304px] px-2.5 py-1.5 font-mono-tabular sv-tabular select-none';
 
     const headerRow = document.createElement('div');
     headerRow.className =
-      'flex items-center justify-between text-[clamp(0.64rem,0.72vw,0.78rem)] mb-1 px-0.5 border-b border-slate-700/60 pb-0.5';
+      'flex items-center justify-between text-[clamp(0.62rem,0.7vw,0.74rem)] mb-1 px-0.5 pb-0.5';
+    headerRow.style.borderBottom = '1px solid var(--sv-hairline)';
 
     const titleEl = document.createElement('span');
     titleEl.className =
-      'font-display font-extrabold tracking-widest text-cyan-300 hud-glow-cyan';
+      'font-display font-extrabold tracking-widest text-cyan-300';
     titleEl.textContent = t('hud_minimap_title_urban');
 
     const coordsEl = document.createElement('span');
-    coordsEl.className = 'text-amber-300 font-bold';
+    coordsEl.className = 'text-slate-200 font-bold sv-tabular';
     coordsEl.textContent = '0, 0';
 
     headerRow.append(titleEl, coordsEl);
 
-    // Compact stage wrapper closely hugging the 283px x 141px projected diamond with zero wasted dark margin
+    // Compact stage wrapper closely hugging the projected diamond with zero wasted dark margin
     const stageWrap = document.createElement('div');
     stageWrap.className =
       'relative flex items-center justify-center mx-auto overflow-hidden';
     stageWrap.style.width = '100%';
-    stageWrap.style.height = '148px';
+    stageWrap.style.height = '144px';
 
-    // Isometric transformed canvas wrapper (`rotateX(60deg) rotateZ(45deg)`):
-    // 200px square rotated 45deg has 282.8px horizontal span and 141.4px vertical height -> fills 98% of the 288px x 148px stage!
     const isoPlane = document.createElement('div');
-    isoPlane.style.width = '200px';
-    isoPlane.style.height = '200px';
+    isoPlane.style.width = '196px';
+    isoPlane.style.height = '196px';
     isoPlane.style.flexShrink = '0';
     isoPlane.style.transform = 'rotateX(60deg) rotateZ(45deg)';
     isoPlane.style.transformOrigin = 'center center';
-    isoPlane.style.border = '2px solid rgba(34, 211, 238, 0.92)';
+    isoPlane.style.border = '1px solid rgba(56, 189, 248, 0.72)';
     isoPlane.style.boxShadow =
-      '0 0 14px rgba(34, 211, 238, 0.4), inset 0 0 12px rgba(14, 165, 233, 0.25)';
+      '0 0 12px rgba(56, 189, 248, 0.26), inset 0 0 10px rgba(6, 182, 212, 0.16)';
     isoPlane.style.backgroundColor = '#05080f';
     isoPlane.style.overflow = 'hidden';
 
@@ -410,12 +409,13 @@ export class CombatHudOverlay {
 
     const legendRow = document.createElement('div');
     legendRow.className =
-      'flex items-center justify-between text-[clamp(0.58rem,0.66vw,0.72rem)] font-bold text-slate-200 mt-1 px-0.5 pt-0.5 border-t border-slate-800';
+      'grid grid-cols-4 gap-1 text-[clamp(0.56rem,0.62vw,0.68rem)] font-bold text-slate-200 mt-1 px-0.5 pt-1';
+    legendRow.style.borderTop = '1px solid var(--sv-hairline)';
     legendRow.innerHTML = `
-      <span class="flex items-center gap-1 text-emerald-300"><i class="inline-block w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_5px_#34d399]"></i>${t('hud_minimap_you')}</span>
-      <span class="flex items-center gap-1 text-sky-300"><i class="inline-block w-2 h-2 rounded-full bg-sky-400 shadow-[0_0_5px_#38bdf8]"></i>${t('hud_minimap_ally')}</span>
-      <span class="flex items-center gap-1 text-rose-300"><i class="inline-block w-2 h-2 rounded-full bg-rose-500 shadow-[0_0_5px_#f43f5e]"></i>${t('hud_minimap_hostile')}</span>
-      <span class="flex items-center gap-1 text-slate-300"><i class="inline-block w-2 h-2 bg-slate-400"></i>${t('hud_minimap_cover')}</span>
+      <span class="flex items-center justify-center gap-1 text-emerald-300 whitespace-nowrap"><i class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"></i>${t('hud_minimap_you')}</span>
+      <span class="flex items-center justify-center gap-1 text-sky-300 whitespace-nowrap"><i class="inline-block w-1.5 h-1.5 rounded-full bg-sky-400"></i>${t('hud_minimap_ally')}</span>
+      <span class="flex items-center justify-center gap-1 text-rose-300 whitespace-nowrap"><i class="inline-block w-1.5 h-1.5 rounded-full bg-rose-500"></i>${t('hud_minimap_hostile')}</span>
+      <span class="flex items-center justify-center gap-1 text-slate-300 whitespace-nowrap"><i class="inline-block w-1.5 h-1.5 bg-slate-400"></i>${t('hud_minimap_cover')}</span>
     `;
 
     card.append(headerRow, stageWrap, legendRow);
@@ -1330,62 +1330,61 @@ export class CombatHudOverlay {
   ): WeaponHudRefs {
     const card = document.createElement('div');
     card.className =
-      accent === 'emerald'
-        ? 'hud-clip-cyber-card faction-themed-panel w-[clamp(200px,15.5vw,258px)] max-w-[258px] bg-black/88 border-2 border-emerald-500/75 px-3 py-2 flex flex-col justify-between shadow-[0_8px_26px_rgba(0,0,0,0.88)] whitespace-nowrap overflow-hidden'
-        : 'hud-clip-cyber-card faction-themed-panel w-[clamp(200px,15.5vw,258px)] max-w-[258px] bg-black/88 border-2 border-sky-500/75 px-3 py-2 flex flex-col justify-between shadow-[0_8px_26px_rgba(0,0,0,0.88)] whitespace-nowrap overflow-hidden';
+      'sv-panel sv-panel-sm w-[clamp(206px,16vw,264px)] max-w-[264px] px-3 py-1.5 flex flex-col justify-between whitespace-nowrap overflow-hidden';
+    card.style.height = 'var(--sv-bottom-hud-height)';
 
     const topRow = document.createElement('div');
     topRow.className =
-      'flex items-center justify-between gap-1.5 text-[clamp(0.6rem,0.68vw,0.74rem)] mb-1 whitespace-nowrap';
+      'flex items-center justify-between gap-1.5 text-[clamp(0.56rem,0.64vw,0.68rem)] leading-none whitespace-nowrap';
 
     const slotEl = document.createElement('span');
     slotEl.className =
       accent === 'emerald'
-        ? 'text-emerald-400 font-extrabold tracking-wider whitespace-nowrap'
-        : 'text-sky-400 font-extrabold tracking-wider whitespace-nowrap';
+        ? 'text-slate-300 font-bold tracking-wider whitespace-nowrap'
+        : 'text-slate-300 font-bold tracking-wider whitespace-nowrap';
     slotEl.textContent = t(slotKey);
 
     const badgeEl = document.createElement('span');
     badgeEl.className =
-      'px-1.5 py-0.5 text-[clamp(0.56rem,0.64vw,0.7rem)] font-extrabold tracking-wider bg-slate-800 text-emerald-400 rounded-sm whitespace-nowrap shrink-0';
+      'px-1.5 py-[1px] text-[clamp(0.54rem,0.6vw,0.66rem)] font-extrabold tracking-wider bg-slate-900/90 text-slate-200 border border-slate-700/80 whitespace-nowrap shrink-0';
     badgeEl.textContent = t('hud_weapon_ready');
 
     topRow.append(slotEl, badgeEl);
 
     const mainRow = document.createElement('div');
-    mainRow.className = 'flex items-center justify-between gap-2 mb-1 whitespace-nowrap';
+    mainRow.className = 'flex items-center justify-between gap-2 whitespace-nowrap';
 
     const leftInfo = document.createElement('div');
     leftInfo.className = 'flex items-center gap-1.5 min-w-0';
 
     const iconContainerEl = document.createElement('div');
     iconContainerEl.className =
-      'w-[26px] h-[22px] rounded bg-[#05080f] border border-slate-700 flex items-center justify-center shrink-0';
+      'w-[24px] h-[20px] bg-[#04070e] border border-slate-700/70 flex items-center justify-center shrink-0';
     iconContainerEl.innerHTML = WEAPON_SVG_ICONS.machineGun;
 
     const nameBlock = document.createElement('div');
-    nameBlock.className = 'flex flex-col min-w-0';
+    nameBlock.className = 'flex flex-col min-w-0 leading-tight';
 
-    // [Phase 76 Requirement 3] Official Weapon Code Name Only (larger font, zero ellipsis truncation)
     const nameEl = document.createElement('span');
     nameEl.className =
-      'font-display text-[clamp(0.84rem,0.96vw,1.06rem)] leading-tight font-extrabold text-slate-100 tracking-wider whitespace-nowrap';
+      'font-display text-[clamp(0.76rem,0.88vw,0.96rem)] leading-tight font-extrabold text-slate-100 tracking-wider whitespace-nowrap';
     nameEl.textContent = WEAPON_HUD_CODENAMES.machineGun;
 
     const reloadHintEl = document.createElement('span');
     reloadHintEl.className =
-      'text-[clamp(0.54rem,0.6vw,0.66rem)] text-slate-400 font-semibold tracking-wider whitespace-nowrap';
+      'text-[clamp(0.5rem,0.56vw,0.62rem)] text-slate-400 font-semibold tracking-wider whitespace-nowrap';
     reloadHintEl.textContent = t('hud_reload_key_hint');
 
     nameBlock.append(nameEl, reloadHintEl);
     leftInfo.append(iconContainerEl, nameBlock);
 
+    // Enlarged High-Contrast White Tabular Ammo Readout (0.2s instant combat readability)
     const ammoBox = document.createElement('div');
-    ammoBox.className = 'flex items-baseline gap-0.5 shrink-0 whitespace-nowrap';
+    ammoBox.className = 'flex items-baseline gap-0.5 shrink-0 whitespace-nowrap sv-tabular';
 
     const ammoCurrentEl = document.createElement('span');
     ammoCurrentEl.className =
-      'font-display text-[clamp(1.05rem,1.4vw,1.5rem)] leading-none font-extrabold text-white tracking-tight';
+      'font-display sv-tabular text-[clamp(1.25rem,1.65vw,1.8rem)] leading-none font-black text-white tracking-tight';
     ammoCurrentEl.textContent = '80';
 
     const ammoSep = document.createElement('span');
@@ -1395,7 +1394,7 @@ export class CombatHudOverlay {
 
     const ammoMaxEl = document.createElement('span');
     ammoMaxEl.className =
-      'text-[clamp(0.7rem,0.8vw,0.88rem)] text-slate-300 font-bold';
+      'text-[clamp(0.72rem,0.82vw,0.9rem)] text-slate-300 font-bold sv-tabular';
     ammoMaxEl.textContent = '80';
 
     ammoBox.append(ammoCurrentEl, ammoSep, ammoMaxEl);
@@ -1403,29 +1402,31 @@ export class CombatHudOverlay {
 
     const reloadAlertEl = document.createElement('div');
     reloadAlertEl.className =
-      'hidden items-center justify-between text-[clamp(0.56rem,0.64vw,0.7rem)] font-extrabold text-amber-400 mb-0.5 tracking-widest whitespace-nowrap';
+      'hidden items-center justify-between text-[clamp(0.54rem,0.6vw,0.66rem)] leading-none font-extrabold text-amber-400 tracking-widest whitespace-nowrap';
     const reloadLabelEl = document.createElement('span');
     reloadLabelEl.textContent = t('hud_reloading_progress');
     const reloadPercentEl = document.createElement('span');
+    reloadPercentEl.className = 'sv-tabular';
     reloadPercentEl.textContent = '0%';
     reloadAlertEl.append(reloadLabelEl, reloadPercentEl);
 
+    // Dense 8px Segmented Ammo Gauge
     const barTrack = document.createElement('div');
     barTrack.className =
-      'hud-clip-cyber-gauge w-full h-[7px] bg-[#03050a] overflow-hidden border border-slate-700 p-[1px]';
+      'sv-bar-track sv-bar-segmented w-full h-[7px] p-[1px]';
 
     const barFillEl = document.createElement('div');
-    barFillEl.className = 'h-full bg-emerald-500 transition-none';
+    barFillEl.className = 'h-full transition-none';
     barFillEl.style.width = '100%';
+    barFillEl.style.backgroundColor = 'var(--sv-accent)';
     barTrack.appendChild(barFillEl);
 
-    // [Phase 74 Requirement 2] Thin yellow chambering gauge bar at the bottom of the weapon slot
     const chamberTrackEl = document.createElement('div');
     chamberTrackEl.className =
-      'hidden w-full h-[4px] mt-1 bg-[#03050a] overflow-hidden border border-amber-500/50 rounded-[1px]';
+      'hidden w-full h-[3px] mt-0.5 bg-[#03050a] overflow-hidden border border-amber-500/50';
     const chamberFillEl = document.createElement('div');
     chamberFillEl.className =
-      'h-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)] transition-none';
+      'h-full bg-amber-400 transition-none';
     chamberFillEl.style.width = '0%';
     chamberTrackEl.appendChild(chamberFillEl);
 
@@ -1453,59 +1454,59 @@ export class CombatHudOverlay {
   }
 
   /**
-   * [Phase 26 Requirement 2] Segmented 3-Panel Bottom-Center HUD Layout:
-   * - Splits the bottom HUD into 3 visually distinct, independent `<div>` panels arranged via Flexbox
-   *   at the bottom-center of the screen with `gap: 20px ~ 30px`:
-   *   1. [Left Panel]: Left Arm Weapon (LMB) Name, Ammo Count, Reload Progress Bar
-   *   2. [Center Panel]: Prominent Armor Integrity (HP) Gauge Bar + Thruster Gauge Bar
-   *   3. [Right Panel]: Right Arm Weapon (RMB) Name, Ammo Count, Reload Progress Bar
+   * Low-Profile Quarter-View Bottom 3-Split Combat Console (`78px` tall, `bottom: 10px`):
+   * - Maximizes South battlefield visibility (>=85% open arena) while surfacing high-contrast
+   *   segmented HP/Thruster bars and large tabular white ammo numerals.
    */
   private createCentralizedBottomStatusPanel() {
     const root = document.createElement('div');
     root.className =
-      'fixed bottom-[1.5vh] left-1/2 -translate-x-1/2 flex items-end justify-center gap-[clamp(16px,1.8vw,26px)] max-w-[96vw] font-mono-tabular select-none';
+      'fixed left-1/2 -translate-x-1/2 flex items-end justify-center gap-[clamp(10px,1.2vw,18px)] max-w-[96vw] font-mono-tabular sv-tabular select-none';
+    root.style.bottom = 'var(--sv-bottom-hud-gap)';
 
-    // 1. [좌측 독립 패널]: Left Arm Weapon (LMB)
+    // 1. Left Arm Weapon Wing (LMB)
     const leftRefs = this.createWeaponWingNode('hud_lmb_slot', 'emerald');
 
-    // 2. [중앙 독립 패널]: Telemetry Strip + Thin Thruster Bar + Wide Prominent HP Bar
+    // 2. Center Low-Profile Chassis Telemetry + Dense Segmented Thruster & Armor Gauges
     const centerPanel = document.createElement('div');
     centerPanel.className =
-      'hud-clip-cyber-card faction-themed-panel w-[clamp(285px,23vw,376px)] max-w-[376px] bg-black/88 border-2 border-cyan-400/85 px-3.5 py-2 flex flex-col justify-between gap-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.9)] whitespace-nowrap overflow-hidden';
+      'sv-panel sv-panel-sm w-[clamp(280px,23vw,372px)] max-w-[372px] px-3 py-1.5 flex flex-col justify-between gap-1 whitespace-nowrap overflow-hidden';
+    centerPanel.style.height = 'var(--sv-bottom-hud-height)';
 
-    // Top Telemetry Strip (Frame CodeName + Speed + Kills)
+    // Compact 1-Line Micro-Telemetry Strip (Frame · Speed | Kills)
     const telemetryRow = document.createElement('div');
     telemetryRow.className =
-      'flex items-center justify-between gap-2 text-[clamp(0.58rem,0.68vw,0.74rem)] text-slate-300 border-b border-slate-800 pb-0.5 whitespace-nowrap';
+      'flex items-center justify-between gap-2 text-[clamp(0.55rem,0.62vw,0.68rem)] leading-none text-slate-300 pb-0.5 whitespace-nowrap';
+    telemetryRow.style.borderBottom = '1px solid var(--sv-hairline)';
 
     const leftStats = document.createElement('div');
-    leftStats.className = 'flex items-center gap-2 whitespace-nowrap min-w-0';
+    leftStats.className = 'flex items-center gap-1.5 whitespace-nowrap min-w-0';
 
     const chassisLegBadgeEl = document.createElement('span');
     chassisLegBadgeEl.className =
-      'text-amber-400 font-extrabold tracking-wider whitespace-nowrap';
+      'text-slate-100 font-extrabold tracking-wider whitespace-nowrap';
     chassisLegBadgeEl.textContent = 'VANGUARD-M2';
 
     const speedReadoutEl = document.createElement('span');
-    speedReadoutEl.className = 'text-slate-200 font-bold whitespace-nowrap';
+    speedReadoutEl.className = 'text-slate-400 font-bold whitespace-nowrap sv-tabular';
     speedReadoutEl.textContent = '0.0 m/s';
 
     leftStats.append(chassisLegBadgeEl, speedReadoutEl);
 
     const killsReadoutEl = document.createElement('span');
     killsReadoutEl.className =
-      'text-cyan-300 font-extrabold tracking-wider whitespace-nowrap shrink-0';
+      'text-cyan-300 font-extrabold tracking-wider whitespace-nowrap shrink-0 sv-tabular';
     killsReadoutEl.textContent = `${t('status_kills')}: 0`;
 
     telemetryRow.append(leftStats, killsReadoutEl);
 
-    // Upper Bar: Thin, Long Thruster Gauge Bar (`스러스터 READY` / `THRUSTER READY` — Cyan/Blue)
+    // Upper Segmented Gauge: Thruster Booster
     const thrusterBlock = document.createElement('div');
-    thrusterBlock.className = 'flex flex-col gap-0.5 whitespace-nowrap';
+    thrusterBlock.className = 'flex flex-col gap-[2px] whitespace-nowrap';
 
     const thrusterHeaderRow = document.createElement('div');
     thrusterHeaderRow.className =
-      'flex items-center justify-between gap-2 text-[clamp(0.6rem,0.68vw,0.74rem)] whitespace-nowrap';
+      'flex items-center justify-between gap-2 text-[clamp(0.55rem,0.62vw,0.68rem)] leading-none whitespace-nowrap';
 
     const thrusterLeftWrap = document.createElement('div');
     thrusterLeftWrap.className = 'flex items-center gap-1.5 whitespace-nowrap min-w-0';
@@ -1517,67 +1518,66 @@ export class CombatHudOverlay {
 
     const thrusterStatusEl = document.createElement('span');
     thrusterStatusEl.className =
-      'font-extrabold tracking-wider text-sky-400 whitespace-nowrap';
+      'font-bold tracking-wider text-slate-300 whitespace-nowrap';
     thrusterStatusEl.textContent = t('hud_thruster_ready');
 
     thrusterLeftWrap.append(thrusterTitleEl, thrusterStatusEl);
 
     const thrusterValueEl = document.createElement('span');
     thrusterValueEl.className =
-      'font-extrabold text-cyan-300 whitespace-nowrap shrink-0';
+      'font-extrabold text-slate-100 whitespace-nowrap shrink-0 sv-tabular';
     thrusterValueEl.textContent = '100%';
 
     thrusterHeaderRow.append(thrusterLeftWrap, thrusterValueEl);
 
     const thrusterTrack = document.createElement('div');
     thrusterTrack.className =
-      'hud-clip-cyber-gauge relative w-full h-[7px] bg-[#03050a] overflow-hidden border border-cyan-500/60 p-[1px]';
+      'sv-bar-track sv-bar-segmented w-full h-[6px] p-[1px]';
 
     const thrusterFillEl = document.createElement('div');
-    thrusterFillEl.className =
-      'h-full bg-sky-400 transition-none shadow-[0_0_10px_rgba(56,189,248,0.85)]';
+    thrusterFillEl.className = 'h-full transition-none';
     thrusterFillEl.style.width = '100%';
+    thrusterFillEl.style.backgroundColor = 'var(--sv-accent)';
     thrusterTrack.appendChild(thrusterFillEl);
 
     thrusterBlock.append(thrusterHeaderRow, thrusterTrack);
 
-    // Lower Bar (Bottom-most): Wide & Thick Armor Integrity (HP) Gauge Bar (`내구도 OPTIMAL` / `ARMOR OPTIMAL`)
+    // Lower Segmented Gauge: Armor Integrity (HP)
     const hpBlock = document.createElement('div');
-    hpBlock.className = 'flex flex-col gap-0.5 whitespace-nowrap';
+    hpBlock.className = 'flex flex-col gap-[2px] whitespace-nowrap';
 
     const hpHeaderRow = document.createElement('div');
     hpHeaderRow.className =
-      'flex items-center justify-between gap-2 whitespace-nowrap';
+      'flex items-center justify-between gap-2 leading-none whitespace-nowrap';
 
     const hpTitleWrap = document.createElement('div');
     hpTitleWrap.className = 'flex items-center gap-1.5 whitespace-nowrap min-w-0';
 
     const hpTitleEl = document.createElement('span');
     hpTitleEl.className =
-      'font-display text-[clamp(0.66rem,0.76vw,0.84rem)] font-extrabold tracking-wider text-white whitespace-nowrap';
+      'font-display text-[clamp(0.6rem,0.68vw,0.74rem)] font-extrabold tracking-wider text-slate-100 whitespace-nowrap';
     hpTitleEl.textContent = t('hud_armor_title');
 
     const hpBarStatusEl = document.createElement('span');
     hpBarStatusEl.className =
-      'text-[clamp(0.6rem,0.68vw,0.74rem)] font-extrabold tracking-wider text-emerald-400 whitespace-nowrap';
+      'text-[clamp(0.55rem,0.62vw,0.68rem)] font-extrabold tracking-wider text-emerald-400 whitespace-nowrap';
     hpBarStatusEl.textContent = t('hud_hp_optimal');
 
     hpTitleWrap.append(hpTitleEl, hpBarStatusEl);
 
     const hpValueEl = document.createElement('span');
     hpValueEl.className =
-      'font-display text-[clamp(0.82rem,0.98vw,1.1rem)] leading-none font-extrabold text-emerald-400 hud-glow-emerald whitespace-nowrap shrink-0';
+      'font-display sv-tabular text-[clamp(0.82rem,0.96vw,1.06rem)] leading-none font-black text-white whitespace-nowrap shrink-0';
     hpValueEl.textContent = '1500 / 1500';
 
     hpHeaderRow.append(hpTitleWrap, hpValueEl);
 
     const hpTrack = document.createElement('div');
     hpTrack.className =
-      'hud-clip-cyber-gauge relative w-full h-[14px] bg-[#03050a] overflow-hidden border-2 border-slate-600 p-[1.5px]';
+      'sv-bar-track sv-bar-segmented w-full h-[10px] p-[1px]';
 
     const hpFillEl = document.createElement('div');
-    hpFillEl.className =
-      'h-full bg-emerald-500 transition-none shadow-[0_0_12px_rgba(16,185,129,0.8)]';
+    hpFillEl.className = 'h-full bg-emerald-500 transition-none';
     hpFillEl.style.width = '100%';
     hpTrack.appendChild(hpFillEl);
 
@@ -1585,10 +1585,9 @@ export class CombatHudOverlay {
 
     centerPanel.append(telemetryRow, thrusterBlock, hpBlock);
 
-    // 3. [우측 독립 패널]: Right Arm Weapon (RMB)
+    // 3. Right Arm Weapon Wing (RMB)
     const rightRefs = this.createWeaponWingNode('hud_rmb_slot', 'sky');
 
-    // Append all 3 independent segmented panels directly to the Flexbox container
     root.append(leftRefs.card, centerPanel, rightRefs.card);
 
     return {
@@ -1665,7 +1664,7 @@ export class CombatHudOverlay {
       );
     }
 
-    // 3. Update Center Segmented Panel Armor HP Bar (Green -> Amber -> Red) & Telemetry
+    // 3. Update Center Segmented Armor HP Bar (Calm white/emerald normal; crimson blink strictly at <= 30% CRITICAL)
     const hpRatio = Math.max(
       0,
       Math.min(100, (playerMech.hp / playerMech.maxHp) * 100)
@@ -1674,46 +1673,46 @@ export class CombatHudOverlay {
     this.hpValueEl.textContent = `${Math.ceil(playerMech.hp)} / ${playerMech.maxHp}`;
 
     if (playerMech.isInvincible) {
-      this.hpFillEl.style.background =
-        'linear-gradient(90deg, #0284c7 0%, #38bdf8 100%)';
-      this.hpFillEl.style.boxShadow = '0 0 14px rgba(56, 189, 248, 0.95)';
+      this.hpFillEl.style.background = 'var(--sv-accent-sub)';
+      this.hpFillEl.style.boxShadow = 'none';
       this.hpValueEl.className =
-        'font-display text-[clamp(0.82rem,0.98vw,1.1rem)] leading-none font-extrabold text-sky-300 hud-glow-cyan whitespace-nowrap shrink-0';
+        'font-display sv-tabular text-[clamp(0.82rem,0.96vw,1.06rem)] leading-none font-black text-sky-300 whitespace-nowrap shrink-0';
       this.hpBarStatusEl.className =
-        'text-[clamp(0.6rem,0.68vw,0.74rem)] font-extrabold tracking-wider text-sky-300 whitespace-nowrap';
+        'text-[clamp(0.55rem,0.62vw,0.68rem)] font-extrabold tracking-wider text-sky-300 whitespace-nowrap';
       this.hpBarStatusEl.textContent = `${t('hud_hp_shield')} ${playerMech.invincibilityTimer.toFixed(
         1
       )}s`;
-    } else if (hpRatio > 50) {
-      this.hpFillEl.style.background =
-        'linear-gradient(90deg, #059669 0%, #10b981 100%)';
-      this.hpFillEl.style.boxShadow = '0 0 10px rgba(16, 185, 129, 0.75)';
+      this.centerPanelEl.style.borderColor = 'var(--sv-accent-border)';
+    } else if (hpRatio > 55) {
+      this.hpFillEl.style.background = '#10b981';
+      this.hpFillEl.style.boxShadow = 'none';
       this.hpValueEl.className =
-        'font-display text-[clamp(0.82rem,0.98vw,1.1rem)] leading-none font-extrabold text-emerald-400 hud-glow-emerald whitespace-nowrap shrink-0';
+        'font-display sv-tabular text-[clamp(0.82rem,0.96vw,1.06rem)] leading-none font-black text-white whitespace-nowrap shrink-0';
       this.hpBarStatusEl.className =
-        'text-[clamp(0.6rem,0.68vw,0.74rem)] font-extrabold tracking-wider text-emerald-400 whitespace-nowrap';
+        'text-[clamp(0.55rem,0.62vw,0.68rem)] font-bold tracking-wider text-emerald-400 whitespace-nowrap';
       this.hpBarStatusEl.textContent = t('hud_hp_optimal');
-    } else if (hpRatio > 25) {
-      this.hpFillEl.style.background =
-        'linear-gradient(90deg, #d97706 0%, #f59e0b 100%)';
-      this.hpFillEl.style.boxShadow = '0 0 10px rgba(245, 158, 11, 0.8)';
+      this.centerPanelEl.style.borderColor = 'var(--sv-hairline)';
+    } else if (hpRatio > 30) {
+      this.hpFillEl.style.background = '#f59e0b';
+      this.hpFillEl.style.boxShadow = 'none';
       this.hpValueEl.className =
-        'font-display text-[clamp(0.82rem,0.98vw,1.1rem)] leading-none font-extrabold text-amber-400 hud-glow-amber whitespace-nowrap shrink-0';
+        'font-display sv-tabular text-[clamp(0.82rem,0.96vw,1.06rem)] leading-none font-black text-amber-300 whitespace-nowrap shrink-0';
       this.hpBarStatusEl.className =
-        'text-[clamp(0.6rem,0.68vw,0.74rem)] font-extrabold tracking-wider text-amber-400 whitespace-nowrap';
+        'text-[clamp(0.55rem,0.62vw,0.68rem)] font-bold tracking-wider text-amber-400 whitespace-nowrap';
       this.hpBarStatusEl.textContent = t('hud_hp_caution');
+      this.centerPanelEl.style.borderColor = 'rgba(245, 158, 11, 0.55)';
     } else {
-      this.hpFillEl.style.background =
-        'linear-gradient(90deg, #b91c1c 0%, #ef4444 100%)';
-      this.hpFillEl.style.boxShadow = '0 0 14px rgba(239, 68, 68, 0.9)';
+      this.hpFillEl.style.background = '#ef4444';
+      this.hpFillEl.style.boxShadow = 'none';
       this.hpValueEl.className =
-        'font-display text-[clamp(0.82rem,0.98vw,1.1rem)] leading-none font-extrabold text-rose-400 hud-glow-crimson whitespace-nowrap shrink-0';
+        'font-display sv-tabular text-[clamp(0.82rem,0.96vw,1.06rem)] leading-none font-black text-rose-400 sv-alert-blink whitespace-nowrap shrink-0';
       this.hpBarStatusEl.className =
-        'text-[clamp(0.6rem,0.68vw,0.74rem)] font-extrabold tracking-wider text-rose-400 whitespace-nowrap';
+        'px-1 bg-rose-600/90 text-[clamp(0.54rem,0.6vw,0.66rem)] font-extrabold tracking-wider text-white sv-alert-blink whitespace-nowrap';
       this.hpBarStatusEl.textContent = t('hud_hp_critical');
+      this.centerPanelEl.style.borderColor = 'rgba(239, 68, 68, 0.88)';
     }
 
-    // 4. [Phase 30 Req 3] Update Upper Thin Thruster Booster Gauge Bar & Overheat Status using frame-specific `maxThruster`
+    // 4. Update Upper Segmented Thruster Booster Gauge Bar
     const maxThruster = Math.max(1, playerMech.maxThruster);
     const thrusterRatio = Math.max(
       0,
@@ -1723,30 +1722,29 @@ export class CombatHudOverlay {
     this.thrusterValueEl.textContent = `${Math.round(thrusterRatio)}%`;
 
     if (playerMech.thrusterOverheated) {
-      const blink = Math.floor(elapsedTime * 10) % 2 === 0;
-      this.thrusterFillEl.style.backgroundColor = blink ? '#ef4444' : '#f59e0b';
-      this.thrusterFillEl.style.boxShadow = '0 0 10px rgba(239, 68, 68, 0.9)';
+      this.thrusterFillEl.style.backgroundColor = '#ef4444';
+      this.thrusterFillEl.style.boxShadow = 'none';
       this.thrusterStatusEl.className =
-        'font-extrabold tracking-wider text-rose-400 whitespace-nowrap';
+        'font-extrabold tracking-wider text-rose-400 sv-alert-blink whitespace-nowrap';
       this.thrusterStatusEl.textContent = t('hud_thruster_overheat');
       this.thrusterValueEl.className =
-        'font-extrabold text-rose-400 whitespace-nowrap shrink-0';
+        'font-extrabold text-rose-400 whitespace-nowrap shrink-0 sv-tabular';
     } else if (playerMech.isThrusting) {
-      this.thrusterFillEl.style.backgroundColor = '#38bdf8';
-      this.thrusterFillEl.style.boxShadow = '0 0 12px rgba(56, 189, 248, 0.95)';
+      this.thrusterFillEl.style.backgroundColor = 'var(--sv-accent-sub)';
+      this.thrusterFillEl.style.boxShadow = 'none';
       this.thrusterStatusEl.className =
-        'font-extrabold tracking-wider text-cyan-300 whitespace-nowrap';
+        'font-bold tracking-wider text-white whitespace-nowrap';
       this.thrusterStatusEl.textContent = t('hud_thruster_boost');
       this.thrusterValueEl.className =
-        'font-extrabold text-cyan-300 whitespace-nowrap shrink-0';
+        'font-extrabold text-white whitespace-nowrap shrink-0 sv-tabular';
     } else {
-      this.thrusterFillEl.style.backgroundColor = '#0ea5e9';
-      this.thrusterFillEl.style.boxShadow = '0 0 8px rgba(14, 165, 233, 0.7)';
+      this.thrusterFillEl.style.backgroundColor = 'var(--sv-accent)';
+      this.thrusterFillEl.style.boxShadow = 'none';
       this.thrusterStatusEl.className =
-        'font-extrabold tracking-wider text-sky-400 whitespace-nowrap';
+        'font-bold tracking-wider text-slate-400 whitespace-nowrap';
       this.thrusterStatusEl.textContent = t('hud_thruster_ready');
       this.thrusterValueEl.className =
-        'font-extrabold text-sky-300 whitespace-nowrap shrink-0';
+        'font-bold text-slate-200 whitespace-nowrap shrink-0 sv-tabular';
     }
 
     const legs = playerMech.getLegs();
@@ -1759,19 +1757,21 @@ export class CombatHudOverlay {
         : `${t('status_kills')}: ${destroyedCount}`;
 
     // 5. Update Independent Left Panel (LMB) & Right Panel (RMB)
+    const factionReadyColor =
+      this.playerFaction === 'mercenary' ? '#f59e0b' : '#06b6d4';
     this.updateWeaponPanel(
       leftTelemetry,
       leftTriggerHeld,
       this.leftRefs,
       elapsedTime,
-      '#10b981'
+      factionReadyColor
     );
     this.updateWeaponPanel(
       rightTelemetry,
       rightTriggerHeld,
       this.rightRefs,
       elapsedTime,
-      '#38bdf8'
+      factionReadyColor
     );
 
     // 6. [Phase 63 Requirement 3] Update World-to-Screen Floating Fake Nickname & Health Bars
@@ -1822,7 +1822,7 @@ export class CombatHudOverlay {
     telemetry: WeaponTelemetryState,
     _triggerHeld: boolean,
     refs: WeaponHudRefs,
-    elapsedTime: number,
+    _elapsedTime: number,
     readyBarColor: string
   ): void {
     const weaponCodeName = WEAPON_HUD_CODENAMES[telemetry.id] || telemetry.id;
@@ -1842,16 +1842,10 @@ export class CombatHudOverlay {
     );
     refs.ammoMaxEl.textContent = String(telemetry.maxAmmo).padStart(2, '0');
 
-    // [Phase 74 Requirement 2] 4-State Weapon HUD Display:
-    // 1. RELOADING ('RELOAD' / '재장전' — Red/Amber blinking + reload progress bar 0% -> 100%)
-    // 2. CHAMBERING ('CHAMBER' / '차탄 장전' — Yellow/Amber badge + thin bottom yellow chamber gauge bar 0% -> 100%)
-    // 3. FIRING ('FIRE' — Orange/Red badge ONLY during actual discharge flash window)
-    // 4. READY ('READY' — Emerald/Cyan badge when ready to fire immediately)
+    // Calm white/faction tone in normal state; blink crimson/amber warning strictly on RELOADING or ammo <= 20%
     if (telemetry.status === 'RELOADING') {
-      const blinkOn = Math.floor(elapsedTime * 8) % 2 === 0;
-      refs.reloadAlertEl.className = `flex items-center justify-between text-[clamp(0.58rem,0.66vw,0.72rem)] font-extrabold mb-0.5 tracking-widest ${
-        blinkOn ? 'text-rose-400 opacity-100' : 'text-rose-300 opacity-35'
-      }`;
+      refs.reloadAlertEl.className =
+        'flex items-center justify-between text-[clamp(0.54rem,0.6vw,0.66rem)] leading-none font-extrabold text-amber-400 sv-alert-blink tracking-widest whitespace-nowrap';
       refs.reloadLabelEl.textContent = t('hud_reloading_progress');
       refs.reloadPercentEl.textContent = `${Math.round(
         telemetry.reloadProgress
@@ -1859,30 +1853,28 @@ export class CombatHudOverlay {
 
       refs.badgeEl.textContent = t('hud_reload');
       refs.badgeEl.className =
-        'px-1.5 py-0.5 text-[clamp(0.56rem,0.64vw,0.7rem)] font-extrabold tracking-wider rounded-sm ' +
-        (blinkOn
-          ? 'bg-rose-600 text-white shadow-[0_0_10px_rgba(225,29,72,0.85)]'
-          : 'bg-rose-950/90 text-rose-400 border border-rose-500/60');
+        'px-1.5 py-[1px] text-[clamp(0.54rem,0.6vw,0.66rem)] font-extrabold tracking-wider bg-rose-600/90 text-white sv-alert-blink whitespace-nowrap shrink-0';
 
       refs.ammoCurrentEl.className =
-        'font-display text-[clamp(1.1rem,1.45vw,1.55rem)] leading-none font-extrabold text-rose-400 tracking-tight';
+        'font-display sv-tabular text-[clamp(1.25rem,1.65vw,1.8rem)] leading-none font-black text-rose-400 tracking-tight';
 
       refs.barFillEl.style.width = `${telemetry.reloadProgress}%`;
-      refs.barFillEl.style.backgroundColor = '#f43f5e';
-      refs.barFillEl.style.boxShadow = '0 0 10px rgba(244, 63, 94, 0.85)';
+      refs.barFillEl.style.backgroundColor = '#f59e0b';
+      refs.barFillEl.style.boxShadow = 'none';
       refs.chamberTrackEl.className = 'hidden';
-      refs.card.style.borderColor = 'rgba(244, 63, 94, 0.85)';
+      refs.card.style.borderColor = 'rgba(239, 68, 68, 0.82)';
     } else if (telemetry.status === 'CHAMBERING') {
       const ammoRatio =
         telemetry.maxAmmo > 0
           ? (telemetry.currentAmmo / telemetry.maxAmmo) * 100
           : 100;
       refs.barFillEl.style.width = `${ammoRatio}%`;
-      refs.barFillEl.style.backgroundColor = readyBarColor;
-      refs.barFillEl.style.boxShadow = `0 0 8px ${readyBarColor}88`;
+      refs.barFillEl.style.backgroundColor =
+        ammoRatio <= 20 ? '#ef4444' : readyBarColor;
+      refs.barFillEl.style.boxShadow = 'none';
 
       refs.reloadAlertEl.className =
-        'flex items-center justify-between text-[clamp(0.56rem,0.64vw,0.7rem)] font-extrabold text-amber-400 mb-0.5 tracking-widest whitespace-nowrap';
+        'flex items-center justify-between text-[clamp(0.54rem,0.6vw,0.66rem)] leading-none font-bold text-amber-300 tracking-widest whitespace-nowrap';
       refs.reloadLabelEl.textContent = t('hud_chambering_progress');
       refs.reloadPercentEl.textContent = `${Math.round(
         telemetry.chamberProgress
@@ -1890,15 +1882,17 @@ export class CombatHudOverlay {
 
       refs.badgeEl.textContent = t('hud_weapon_chamber');
       refs.badgeEl.className =
-        'px-1.5 py-0.5 text-[clamp(0.56rem,0.64vw,0.7rem)] font-extrabold tracking-wider bg-amber-400 text-slate-950 rounded-sm shadow-[0_0_8px_rgba(251,191,36,0.75)]';
+        'px-1.5 py-[1px] text-[clamp(0.54rem,0.6vw,0.66rem)] font-extrabold tracking-wider bg-amber-400 text-slate-950 whitespace-nowrap shrink-0';
 
       refs.ammoCurrentEl.className =
-        'font-display text-[clamp(1.1rem,1.45vw,1.55rem)] leading-none font-extrabold text-amber-300 tracking-tight';
+        ammoRatio <= 20
+          ? 'font-display sv-tabular text-[clamp(1.25rem,1.65vw,1.8rem)] leading-none font-black text-rose-400 sv-alert-blink tracking-tight'
+          : 'font-display sv-tabular text-[clamp(1.25rem,1.65vw,1.8rem)] leading-none font-black text-white tracking-tight';
 
       refs.chamberTrackEl.className =
-        'w-full h-[4px] mt-1 bg-[#03050a] overflow-hidden border border-amber-500/60 rounded-[1px]';
+        'w-full h-[3px] mt-0.5 bg-[#03050a] overflow-hidden border border-amber-500/60';
       refs.chamberFillEl.style.width = `${telemetry.chamberProgress}%`;
-      refs.card.style.borderColor = 'rgba(251, 191, 36, 0.82)';
+      refs.card.style.borderColor = 'rgba(245, 158, 11, 0.65)';
     } else {
       refs.reloadAlertEl.className = 'hidden';
       refs.chamberTrackEl.className = 'hidden';
@@ -1907,33 +1901,37 @@ export class CombatHudOverlay {
         telemetry.maxAmmo > 0
           ? (telemetry.currentAmmo / telemetry.maxAmmo) * 100
           : 100;
+      const isLowAmmo = ammoRatio <= 20;
       refs.barFillEl.style.width = `${ammoRatio}%`;
 
-      if (telemetry.status === 'FIRING') {
-        refs.badgeEl.textContent = t('hud_weapon_firing');
+      if (isLowAmmo) {
+        refs.badgeEl.textContent =
+          telemetry.status === 'FIRING'
+            ? t('hud_weapon_firing')
+            : t('hud_weapon_ready');
         refs.badgeEl.className =
-          'px-1.5 py-0.5 text-[clamp(0.56rem,0.64vw,0.7rem)] font-extrabold tracking-wider bg-orange-500 text-slate-950 rounded-sm shadow-[0_0_10px_rgba(249,115,22,0.85)]';
-        refs.card.style.borderColor = '#f97316';
-      } else {
-        refs.badgeEl.textContent = t('hud_weapon_ready');
-        refs.badgeEl.className =
-          'px-1.5 py-0.5 text-[clamp(0.56rem,0.64vw,0.7rem)] font-extrabold tracking-wider bg-slate-800 text-emerald-400 rounded-sm';
-        refs.card.style.borderColor =
-          readyBarColor === '#10b981'
-            ? 'rgba(16, 185, 129, 0.7)'
-            : 'rgba(56, 189, 248, 0.7)';
-      }
-
-      if (ammoRatio <= 25) {
+          'px-1.5 py-[1px] text-[clamp(0.54rem,0.6vw,0.66rem)] font-extrabold tracking-wider bg-rose-600/90 text-white sv-alert-blink whitespace-nowrap shrink-0';
         refs.ammoCurrentEl.className =
-          'font-display text-[clamp(1.1rem,1.45vw,1.55rem)] leading-none font-extrabold text-rose-400 tracking-tight';
+          'font-display sv-tabular text-[clamp(1.25rem,1.65vw,1.8rem)] leading-none font-black text-rose-400 sv-alert-blink tracking-tight';
         refs.barFillEl.style.backgroundColor = '#ef4444';
-        refs.barFillEl.style.boxShadow = '0 0 10px rgba(239, 68, 68, 0.85)';
+        refs.barFillEl.style.boxShadow = 'none';
+        refs.card.style.borderColor = 'rgba(239, 68, 68, 0.82)';
       } else {
+        if (telemetry.status === 'FIRING') {
+          refs.badgeEl.textContent = t('hud_weapon_firing');
+          refs.badgeEl.className =
+            'px-1.5 py-[1px] text-[clamp(0.54rem,0.6vw,0.66rem)] font-extrabold tracking-wider bg-slate-100 text-slate-950 whitespace-nowrap shrink-0';
+          refs.card.style.borderColor = 'var(--sv-accent-border)';
+        } else {
+          refs.badgeEl.textContent = t('hud_weapon_ready');
+          refs.badgeEl.className =
+            'px-1.5 py-[1px] text-[clamp(0.54rem,0.6vw,0.66rem)] font-bold tracking-wider bg-slate-900/90 text-slate-300 border border-slate-700/80 whitespace-nowrap shrink-0';
+          refs.card.style.borderColor = 'var(--sv-hairline)';
+        }
         refs.ammoCurrentEl.className =
-          'font-display text-[clamp(1.1rem,1.45vw,1.55rem)] leading-none font-extrabold text-white tracking-tight';
+          'font-display sv-tabular text-[clamp(1.25rem,1.65vw,1.8rem)] leading-none font-black text-white tracking-tight';
         refs.barFillEl.style.backgroundColor = readyBarColor;
-        refs.barFillEl.style.boxShadow = `0 0 10px ${readyBarColor}99`;
+        refs.barFillEl.style.boxShadow = 'none';
       }
     }
   }

@@ -92,11 +92,11 @@ export function TabStatusOverlay({
 
     return (
       <div className="fixed inset-0 z-30 flex items-center justify-center p-6 pointer-events-none">
-        <div className="w-full max-w-[820px] bg-[#060a12]/90 backdrop-blur-md border border-slate-600/75 shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-hidden">
+        <div className="sv-panel sv-panel-deep sv-tabular w-full max-w-[820px] overflow-hidden">
           {/* Header Bar */}
-          <div className="flex items-center justify-between px-5 py-3 bg-[#0a101c]/95 border-b border-slate-700/70">
+          <div className="flex items-center justify-between px-5 py-2.5 bg-[#040811]/95 border-b border-[var(--sv-hairline)]">
             <div className="flex items-center gap-2.5">
-              <Radar className="w-4 h-4 text-emerald-400" />
+              <Radar className="w-4 h-4 text-[var(--sv-accent-sub)]" />
               <span className="font-display text-sm font-extrabold tracking-[0.18em] text-slate-100">
                 {t('tab_overlay_title_pve')}
               </span>
@@ -122,7 +122,7 @@ export function TabStatusOverlay({
                 </span>
               </div>
 
-              <div className="relative aspect-square w-full border border-slate-600/80 bg-[#05080f] shadow-inner overflow-hidden">
+              <div className="sv-bracket-frame relative aspect-square w-full bg-[#05080f] overflow-hidden">
                 <canvas
                   ref={expandedRadarCanvasRef}
                   width={440}
@@ -161,7 +161,7 @@ export function TabStatusOverlay({
             {/* Right Defense Status Cards */}
             <div className="flex flex-col justify-between gap-3">
               {/* 1. Current Wave */}
-              <div className="bg-[#0b111d]/95 border border-slate-700/80 p-4 flex flex-col justify-between">
+              <div className="sv-card border-l-2 border-l-cyan-400 p-4 flex flex-col justify-between">
                 <span className="text-[11px] font-mono-tabular font-bold tracking-[0.18em] text-cyan-400">
                   {t('tab_surv_current_wave')}
                 </span>
@@ -178,7 +178,7 @@ export function TabStatusOverlay({
               </div>
 
               {/* 2. Remaining Hostiles */}
-              <div className="bg-[#0b111d]/95 border border-slate-700/80 p-4 flex flex-col justify-between">
+              <div className="sv-card border-l-2 border-l-rose-500 p-4 flex flex-col justify-between">
                 <span className="text-[11px] font-mono-tabular font-bold tracking-[0.18em] text-rose-400">
                   {t('tab_surv_remaining_hostiles')}
                 </span>
@@ -193,7 +193,7 @@ export function TabStatusOverlay({
               </div>
 
               {/* 3. Total Eliminations */}
-              <div className="bg-[#0b111d]/95 border border-slate-700/80 p-4 flex flex-col justify-between">
+              <div className="sv-card border-l-2 border-l-amber-400 p-4 flex flex-col justify-between">
                 <span className="text-[11px] font-mono-tabular font-bold tracking-[0.18em] text-amber-400">
                   {t('tab_surv_total_kills')}
                 </span>
@@ -207,7 +207,7 @@ export function TabStatusOverlay({
 
               {/* 4. Boss Hull Bar (if active) or Reserve Units */}
               {snapshot.bossActive ? (
-                <div className="bg-[#160b0f]/95 border border-rose-500/60 p-3.5 flex flex-col gap-1.5">
+                <div className="sv-card border-l-2 border-l-rose-500 p-3.5 flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-[11px] font-mono-tabular font-extrabold">
                     <span className="text-amber-300 tracking-[0.14em]">
                       {snapshot.bossCallsign}
@@ -216,7 +216,7 @@ export function TabStatusOverlay({
                       {snapshot.bossHp.toLocaleString()} / {snapshot.bossMaxHp.toLocaleString()}
                     </span>
                   </div>
-                  <div className="w-full h-2 bg-slate-900 overflow-hidden">
+                  <div className="sv-bar-track sv-bar-segmented w-full h-2.5">
                     <div
                       className="h-full bg-gradient-to-r from-rose-600 to-amber-400 transition-all duration-200"
                       style={{ width: `${bossHpPct}%` }}
@@ -224,7 +224,7 @@ export function TabStatusOverlay({
                   </div>
                 </div>
               ) : (
-                <div className="bg-[#0b111d]/95 border border-slate-700/80 px-4 py-3 flex items-center justify-between font-mono-tabular">
+                <div className="sv-card border-l-2 border-l-emerald-400 px-4 py-3 flex items-center justify-between font-mono-tabular">
                   <span className="text-[11px] font-bold tracking-[0.16em] text-slate-400">
                     {t('tab_surv_reserve_units')}
                   </span>
@@ -248,25 +248,25 @@ export function TabStatusOverlay({
     team: 'blue' | 'red'
   ) => {
     const isBlue = team === 'blue';
-    const headerBorder = isBlue
-      ? 'border-sky-500/50 bg-sky-950/35 text-sky-300'
-      : 'border-rose-500/50 bg-rose-950/35 text-rose-300';
+    const headerAccent = isBlue
+      ? 'border-t-2 border-t-sky-400 bg-sky-950/25 text-sky-300'
+      : 'border-t-2 border-t-amber-500 bg-amber-950/25 text-amber-300';
     const teamScore = isBlue ? snapshot.blueTeamScore : snapshot.redTeamScore;
     const factionLabel = isBlue
       ? t('faction_corporate_name')
       : t('faction_mercenary_name');
 
     return (
-      <div className="flex flex-col bg-[#080d17]/95 border border-slate-700/75 overflow-hidden">
+      <div className="flex flex-col bg-[#060b14]/92 border border-[var(--sv-hairline)] overflow-hidden">
         {/* Faction Subheader */}
         <div
-          className={`flex items-center justify-between px-3.5 py-2.5 border-b ${headerBorder}`}
+          className={`flex items-center justify-between px-3.5 py-2 border-b border-[var(--sv-hairline)] ${headerAccent}`}
         >
           <div className="flex items-center gap-2">
             {isBlue ? (
               <Shield className="w-4 h-4 text-sky-400" />
             ) : (
-              <Swords className="w-4 h-4 text-rose-400" />
+              <Swords className="w-4 h-4 text-amber-400" />
             )}
             <span className="font-display text-xs font-extrabold tracking-[0.16em]">
               {factionLabel}
@@ -283,7 +283,7 @@ export function TabStatusOverlay({
             showCapturesColumn
               ? 'grid-cols-[1.5fr_1.05fr_0.95fr_0.5fr_0.75fr]'
               : 'grid-cols-[1.6fr_1.1fr_1.0fr_0.8fr]'
-          } gap-2 px-3 py-1.5 text-[10px] font-mono-tabular font-bold tracking-[0.12em] text-slate-400 bg-[#050810] border-b border-slate-800`}
+          } gap-2 px-3 py-1.5 text-[10px] font-mono-tabular font-bold tracking-[0.12em] text-slate-400 bg-[#04070e] border-b border-[var(--sv-hairline)]`}
         >
           <span>{t('tab_col_callsign')}</span>
           <span>{t('tab_col_frame')}</span>
@@ -294,8 +294,8 @@ export function TabStatusOverlay({
           <span className="text-right">{t('tab_col_score')}</span>
         </div>
 
-        {/* Unit Rows */}
-        <div className="divide-y divide-slate-800/80">
+        {/* Unit Rows (1px Horizontal Hairlines + Player Row Highlight) */}
+        <div className="divide-y divide-[var(--sv-hairline)]">
           {rows.map((entry) => {
             const isPlayerRow = entry.isPlayer;
             return (
@@ -307,9 +307,7 @@ export function TabStatusOverlay({
                     : 'grid-cols-[1.6fr_1.1fr_1.0fr_0.8fr]'
                 } gap-2 px-3 py-2 items-center text-xs font-mono-tabular ${
                   isPlayerRow
-                    ? isBlue
-                      ? 'bg-sky-500/20 text-white font-bold'
-                      : 'bg-rose-500/20 text-white font-bold'
+                    ? 'sv-table-row-player text-white font-bold'
                     : 'text-slate-200'
                 }`}
               >
@@ -353,14 +351,14 @@ export function TabStatusOverlay({
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-5 pointer-events-none">
-      <div className="w-full max-w-[1040px] bg-[#060a12]/92 backdrop-blur-md border border-slate-600/80 shadow-[0_24px_64px_rgba(0,0,0,0.78)] overflow-hidden">
+      <div className="sv-panel sv-panel-deep sv-tabular w-full max-w-[1040px] overflow-hidden">
         {/* Top Bar: Mode, Clock, Target Score, Close Hint */}
-        <div className="flex items-center justify-between px-5 py-3 bg-[#0a101c]/96 border-b border-slate-700/75">
+        <div className="flex items-center justify-between px-5 py-2.5 bg-[#040811]/95 border-b border-[var(--sv-hairline)]">
           <div className="flex items-center gap-3">
             <span className="font-display text-sm font-extrabold tracking-[0.18em] text-white">
               {t('tab_overlay_title_pvp')}
             </span>
-            <span className="text-xs font-mono-tabular font-bold text-cyan-300 tracking-wider">
+            <span className="text-xs font-mono-tabular font-bold text-[var(--sv-accent-text)] tracking-wider">
               {isAssault
                 ? t('mode_assault')
                 : isDomination
@@ -389,7 +387,7 @@ export function TabStatusOverlay({
 
         {/* Domination-Only Live Control Points [A] [B] [C] Bar */}
         {isDomination && snapshot.dominationZones.length > 0 && (
-          <div className="flex items-center justify-between px-5 py-2.5 bg-[#070c16] border-b border-slate-800">
+          <div className="flex items-center justify-between px-5 py-2 bg-[#050912] border-b border-[var(--sv-hairline)]">
             <span className="text-[11px] font-mono-tabular font-bold tracking-[0.16em] text-slate-300">
               {t('tab_dom_zones_header')}
             </span>
@@ -438,14 +436,14 @@ export function TabStatusOverlay({
 
         {/* Assault-Only Power Plant Grid & Base Integrity Bar */}
         {isAssault && snapshot.assault && (
-          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5 bg-[#070c16] border-b border-slate-800 font-mono-tabular">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2 bg-[#050912] border-b border-[var(--sv-hairline)] font-mono-tabular">
             <div className="flex items-center gap-3 text-xs">
               <span className="font-bold text-sky-300">
                 {t('hud_assault_base_corp')}:{' '}
                 {snapshot.assault.corporateBase.hp.toLocaleString()}
               </span>
               <span className="text-slate-600">|</span>
-              <span className="font-bold text-rose-300">
+              <span className="font-bold text-amber-300">
                 {t('hud_assault_base_merc')}:{' '}
                 {snapshot.assault.mercenaryBase.hp.toLocaleString()}
               </span>

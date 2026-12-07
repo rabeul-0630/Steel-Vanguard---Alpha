@@ -125,11 +125,11 @@ export function MatchResultOverlay({
       telemetry.tdmWinner !== 'DRAW' &&
       telemetry.tdmWinner !== playerWinCode;
 
-    const frameBorder = isVictory
-      ? 'border-cyan-400/90 shadow-[0_0_48px_rgba(34,211,238,0.32)]'
+    const frameTopAccent = isVictory
+      ? 'border-t-[3px] border-t-cyan-400'
       : isDefeat
-      ? 'border-rose-500/90 shadow-[0_0_48px_rgba(244,63,94,0.32)]'
-      : 'border-amber-400/90 shadow-[0_0_48px_rgba(245,158,11,0.3)]';
+      ? 'border-t-[3px] border-t-rose-500'
+      : 'border-t-[3px] border-t-amber-400';
 
     const bannerColor = isVictory
       ? 'text-cyan-300 hud-glow-cyan'
@@ -151,19 +151,19 @@ export function MatchResultOverlay({
     ) => {
       const isBlue = team === 'blue';
       return (
-        <div className="flex flex-col bg-[#080d17] border border-slate-700/80 overflow-hidden">
+        <div className="flex flex-col bg-[#060b14]/92 border border-[var(--sv-hairline)] overflow-hidden">
           <div
-            className={`flex items-center justify-between px-3.5 py-2 border-b ${
+            className={`flex items-center justify-between px-3.5 py-2 border-b border-[var(--sv-hairline)] ${
               isBlue
-                ? 'border-sky-500/45 bg-sky-950/35 text-sky-300'
-                : 'border-rose-500/45 bg-rose-950/35 text-rose-300'
+                ? 'border-t-2 border-t-sky-400 bg-sky-950/25 text-sky-300'
+                : 'border-t-2 border-t-amber-500 bg-amber-950/25 text-amber-300'
             }`}
           >
             <div className="flex items-center gap-1.5">
               {isBlue ? (
                 <Shield className="w-3.5 h-3.5 text-sky-400" />
               ) : (
-                <Swords className="w-3.5 h-3.5 text-rose-400" />
+                <Swords className="w-3.5 h-3.5 text-amber-400" />
               )}
               <span className="font-display text-xs font-extrabold tracking-[0.16em]">
                 {isBlue
@@ -181,7 +181,7 @@ export function MatchResultOverlay({
               showCapturesColumn
                 ? 'grid-cols-[1.55fr_0.95fr_0.9fr_0.48fr_0.75fr]'
                 : 'grid-cols-[1.65fr_1.0fr_0.95fr_0.8fr]'
-            } gap-2 px-3 py-1.5 text-[10px] font-mono-tabular font-bold tracking-[0.12em] text-slate-400 bg-[#050810] border-b border-slate-800`}
+            } gap-2 px-3 py-1.5 text-[10px] font-mono-tabular font-bold tracking-[0.12em] text-slate-400 bg-[#04070e] border-b border-[var(--sv-hairline)]`}
           >
             <span>{t('tab_col_callsign')}</span>
             <span>{t('tab_col_frame')}</span>
@@ -192,7 +192,7 @@ export function MatchResultOverlay({
             <span className="text-right">{t('tab_col_score')}</span>
           </div>
 
-          <div className="max-h-[210px] overflow-y-auto divide-y divide-slate-800/80">
+          <div className="max-h-[210px] overflow-y-auto divide-y divide-[var(--sv-hairline)]">
             {rows.map((entry) => {
               const isMvp = mvp?.callsign === entry.callsign;
               const isSmvp = smvp?.callsign === entry.callsign;
@@ -205,9 +205,7 @@ export function MatchResultOverlay({
                       : 'grid-cols-[1.65fr_1.0fr_0.95fr_0.8fr]'
                   } gap-2 px-3 py-1.5 items-center text-xs font-mono-tabular ${
                     entry.isPlayer
-                      ? isBlue
-                        ? 'bg-sky-500/20 text-white font-bold'
-                        : 'bg-rose-500/20 text-white font-bold'
+                      ? 'sv-table-row-player text-white font-bold'
                       : 'text-slate-200'
                   }`}
                 >
@@ -261,10 +259,10 @@ export function MatchResultOverlay({
 
     return (
       <div
-        className={`hud-clip-cyber-card hud-panel-shadow w-full max-w-[1060px] max-h-[92vh] overflow-y-auto bg-[#060a12]/96 border-2 p-5 md:p-6 flex flex-col gap-4 ${frameBorder}`}
+        className={`sv-panel sv-panel-deep sv-tabular w-full max-w-[1060px] max-h-[92vh] overflow-y-auto p-5 md:p-6 flex flex-col gap-4 ${frameTopAccent}`}
       >
         {/* Top Victory / Defeat Header */}
-        <div className="flex flex-col md:flex-row items-center justify-between gap-3 pb-3 border-b border-slate-800">
+        <div className="flex flex-col md:flex-row items-center justify-between gap-3 pb-3 border-b border-[var(--sv-hairline)]">
           <div className="flex flex-col items-center md:items-start gap-1">
             <span className="text-[11px] font-mono-tabular font-extrabold tracking-[0.22em] text-slate-400">
               {isAssault
@@ -300,7 +298,7 @@ export function MatchResultOverlay({
           </div>
 
           {/* Final Faction Score / Base Integrity Counter */}
-          <div className="flex items-center gap-4 bg-[#090f1b] border border-slate-700/80 px-5 py-2.5 font-mono-tabular">
+          <div className="sv-panel sv-panel-sm flex items-center gap-4 px-5 py-2.5 font-mono-tabular">
             <div className="flex flex-col items-center">
               <span className="text-[10px] font-extrabold tracking-widest text-sky-400">
                 {isAssault ? t('hud_assault_base_corp') : t('faction_corporate_name')}
@@ -315,7 +313,7 @@ export function MatchResultOverlay({
               :
             </span>
             <div className="flex flex-col items-center">
-              <span className="text-[10px] font-extrabold tracking-widest text-rose-400">
+              <span className="text-[10px] font-extrabold tracking-widest text-amber-400">
                 {isAssault ? t('hud_assault_base_merc') : t('faction_mercenary_name')}
               </span>
               <span className="font-display text-2xl font-extrabold text-white">
@@ -332,9 +330,9 @@ export function MatchResultOverlay({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {/* MVP Card (Gold) */}
             {mvp && (
-              <div className="bg-gradient-to-r from-amber-950/40 via-[#0c111d] to-[#080d17] border border-amber-400/75 px-4 py-3 flex items-center justify-between gap-3">
+              <div className="sv-card border-l-[3px] border-l-amber-400 bg-gradient-to-r from-amber-500/15 via-[#09101c] to-[#060b14] px-4 py-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 shrink-0 flex items-center justify-center bg-amber-400/15 border border-amber-400/80 text-amber-300">
+                  <div className="w-10 h-10 shrink-0 flex items-center justify-center bg-amber-400/15 border border-amber-400/70 text-amber-300">
                     <Award className="w-5 h-5" />
                   </div>
                   <div className="flex flex-col min-w-0">
@@ -372,9 +370,9 @@ export function MatchResultOverlay({
 
             {/* SMVP Card (Silver / Cyan) */}
             {smvp && (
-              <div className="bg-gradient-to-r from-cyan-950/35 via-[#0c111d] to-[#080d17] border border-cyan-400/70 px-4 py-3 flex items-center justify-between gap-3">
+              <div className="sv-card border-l-[3px] border-l-cyan-400 bg-gradient-to-r from-cyan-500/15 via-[#09101c] to-[#060b14] px-4 py-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 shrink-0 flex items-center justify-center bg-cyan-400/15 border border-cyan-400/75 text-cyan-300">
+                  <div className="w-10 h-10 shrink-0 flex items-center justify-center bg-cyan-400/15 border border-cyan-400/70 text-cyan-300">
                     <Star className="w-5 h-5" />
                   </div>
                   <div className="flex flex-col min-w-0">
@@ -423,11 +421,7 @@ export function MatchResultOverlay({
           <button
             type="button"
             onClick={onRedeploy}
-            className={`py-3 px-5 text-slate-950 font-display text-sm font-extrabold tracking-[0.16em] flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-95 ${
-              isVictory
-                ? 'bg-cyan-400 hover:bg-cyan-300 shadow-[0_0_24px_rgba(34,211,238,0.45)]'
-                : 'bg-amber-400 hover:bg-amber-300 shadow-[0_0_24px_rgba(245,158,11,0.45)]'
-            }`}
+            className="sv-btn-primary py-3 px-5 font-display text-sm font-extrabold tracking-[0.16em] flex items-center justify-center gap-2 cursor-pointer"
           >
             <Play className="w-4 h-4 fill-current" />
             <span>{t('result_redeploy_btn')}</span>
@@ -436,7 +430,7 @@ export function MatchResultOverlay({
           <button
             type="button"
             onClick={onReturnToTitle}
-            className="py-3 px-5 bg-[#101827] hover:bg-slate-800 text-slate-100 border border-slate-600 hover:border-slate-400 font-display text-sm font-extrabold tracking-[0.16em] flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-95"
+            className="sv-btn py-3 px-5 font-display text-sm font-extrabold tracking-[0.16em] flex items-center justify-center gap-2 cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
             <span>{t('result_return_main_btn')}</span>
@@ -463,14 +457,14 @@ export function MatchResultOverlay({
 
   return (
     <div
-      className={`hud-clip-cyber-card hud-panel-shadow w-full max-w-[680px] max-h-[92vh] overflow-y-auto bg-[#060a12]/96 border-2 p-6 flex flex-col gap-5 ${
+      className={`sv-panel sv-panel-deep sv-tabular w-full max-w-[680px] max-h-[92vh] overflow-y-auto p-6 flex flex-col gap-5 ${
         isPveVictory
-          ? 'border-amber-400/95 shadow-[0_0_48px_rgba(245,158,11,0.42)]'
-          : 'border-rose-500/90 shadow-[0_0_48px_rgba(244,63,94,0.4)]'
+          ? 'border-t-[3px] border-t-amber-400'
+          : 'border-t-[3px] border-t-rose-500'
       }`}
     >
       {/* Top Victory / Defeat Header */}
-      <div className="flex flex-col items-center text-center gap-1.5 pb-3 border-b border-slate-800">
+      <div className="flex flex-col items-center text-center gap-1.5 pb-3 border-b border-[var(--sv-hairline)]">
         <span
           className={`text-[11px] font-mono-tabular font-extrabold tracking-[0.22em] ${
             isPveVictory ? 'text-amber-400' : 'text-rose-400'
@@ -511,7 +505,7 @@ export function MatchResultOverlay({
       <div className="grid grid-cols-[136px_1fr] gap-4 items-stretch">
         {/* Operation Rank Emblem (S / A / B / C / D) */}
         <div
-          className={`flex flex-col items-center justify-center p-4 border-2 ${rankPalette.border} ${rankPalette.bg} ${rankPalette.glow}`}
+          className={`sv-panel sv-panel-sm flex flex-col items-center justify-center p-4 border-l-[3px] ${rankPalette.border} ${rankPalette.bg}`}
         >
           <span className="text-[10px] font-mono-tabular font-bold tracking-[0.18em] text-slate-300">
             {t('result_op_rank_label')}
@@ -524,8 +518,8 @@ export function MatchResultOverlay({
         </div>
 
         {/* Total Operation Score & Breakdown */}
-        <div className="flex flex-col justify-between bg-[#090f1b] border border-slate-700/80 p-4 font-mono-tabular">
-          <div className="flex items-baseline justify-between border-b border-slate-800 pb-2.5">
+        <div className="sv-card flex flex-col justify-between p-4 font-mono-tabular">
+          <div className="flex items-baseline justify-between border-b border-[var(--sv-hairline)] pb-2.5">
             <span className="text-xs font-bold tracking-[0.16em] text-slate-300">
               {t('result_total_op_score')}
             </span>
@@ -574,7 +568,7 @@ export function MatchResultOverlay({
 
       {/* Operation Telemetry Strip (Clear Time / Max Wave / Loadout) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-mono-tabular">
-        <div className="flex items-center justify-between bg-[#080d17] border border-slate-800 px-3.5 py-2">
+        <div className="sv-card flex items-center justify-between px-3.5 py-2">
           <span className="text-slate-400">
             {isBossOperation
               ? t('result_clear_time_label')
@@ -587,7 +581,7 @@ export function MatchResultOverlay({
           </strong>
         </div>
 
-        <div className="flex items-center justify-between bg-[#080d17] border border-slate-800 px-3.5 py-2">
+        <div className="sv-card flex items-center justify-between px-3.5 py-2">
           <span className="text-slate-400">{t('result_loadout_frame_label')}</span>
           <strong className="text-amber-300 truncate ml-2">
             {currentFrameLocalizedName} ({currentCamoLocalizedName})
@@ -600,11 +594,7 @@ export function MatchResultOverlay({
         <button
           type="button"
           onClick={onRedeploy}
-          className={`py-3 px-5 text-slate-950 font-display text-sm font-extrabold tracking-[0.16em] flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-95 ${
-            isPveVictory
-              ? 'bg-amber-400 hover:bg-amber-300 shadow-[0_0_24px_rgba(245,158,11,0.5)]'
-              : 'bg-cyan-400 hover:bg-cyan-300 shadow-[0_0_24px_rgba(34,211,238,0.45)]'
-          }`}
+          className="sv-btn-primary py-3 px-5 font-display text-sm font-extrabold tracking-[0.16em] flex items-center justify-center gap-2 cursor-pointer"
         >
           <Play className="w-4 h-4 fill-current" />
           <span>{t('result_redeploy_btn')}</span>
@@ -613,7 +603,7 @@ export function MatchResultOverlay({
         <button
           type="button"
           onClick={onReturnToTitle}
-          className="py-3 px-5 bg-[#101827] hover:bg-slate-800 text-slate-100 border border-slate-600 hover:border-slate-400 font-display text-sm font-extrabold tracking-[0.16em] flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-95"
+          className="sv-btn py-3 px-5 font-display text-sm font-extrabold tracking-[0.16em] flex items-center justify-center gap-2 cursor-pointer"
         >
           <RotateCcw className="w-4 h-4" />
           <span>{t('result_return_main_btn')}</span>

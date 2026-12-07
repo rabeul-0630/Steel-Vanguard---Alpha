@@ -552,6 +552,7 @@ export class LoadoutHoverInspector {
 
     // Build root overlay container (`pointer-events: none`, fixed positioning, compositor-only transitions)
     this.rootEl = document.createElement('div');
+    this.rootEl.className = 'sv-panel sv-panel-deep sv-tabular';
     this.rootEl.setAttribute('aria-hidden', 'true');
     this.rootEl.style.cssText = [
       'position: fixed',
@@ -564,11 +565,11 @@ export class LoadoutHoverInspector {
       'opacity: 0',
       'transform: translate3d(0px, 6px, 0px)',
       `transition: opacity ${HIDE_FADE_MS}ms ease-out, transform ${HIDE_FADE_MS}ms cubic-bezier(0.16, 1, 0.3, 1)`,
-      'background: rgba(6, 11, 20, 0.96)',
-      'border: 1px solid rgba(56, 189, 248, 0.55)',
-      'box-shadow: 0 18px 42px rgba(0, 0, 0, 0.85), 0 0 24px rgba(14, 165, 233, 0.16), inset 0 1px 0 rgba(148, 163, 184, 0.14)',
+      'background: var(--sv-bg-deep)',
+      'border: 1px solid var(--sv-hairline)',
+      'box-shadow: 0 14px 36px rgba(0, 0, 0, 0.86)',
       'padding: 12px',
-      'color: #e2e8f0',
+      'color: var(--sv-text-primary)',
       'box-sizing: border-box',
       'user-select: none',
     ].join(';');
@@ -581,7 +582,7 @@ export class LoadoutHoverInspector {
       `height: ${VIEWPORT_HEIGHT}px`,
       'margin: 0 auto 10px auto',
       'background: radial-gradient(circle at 50% 42%, #0c1729 0%, #050a14 100%)',
-      'border: 1px solid rgba(51, 65, 85, 0.85)',
+      'border: 1px solid var(--sv-hairline)',
       'overflow: hidden',
     ].join(';');
 
@@ -599,7 +600,7 @@ export class LoadoutHoverInspector {
     for (let i = 0; i < corners.length; i++) {
       const bracket = document.createElement('span');
       bracket.className = 'inspector-corner-bracket';
-      bracket.style.cssText = `position: absolute; width: 9px; height: 9px; pointer-events: none; ${corners[i][0]} ${corners[i][1]} rgba(56, 189, 248, 0.72); ${corners[i][2]} rgba(56, 189, 248, 0.72);`;
+      bracket.style.cssText = `position: absolute; width: 9px; height: 9px; pointer-events: none; ${corners[i][0]} ${corners[i][1]} var(--sv-accent-sub); ${corners[i][2]} var(--sv-accent-sub);`;
       this.viewportFrameEl.appendChild(bracket);
     }
 
@@ -612,7 +613,7 @@ export class LoadoutHoverInspector {
       'align-items: center',
       'justify-content: center',
       'font-size: 11px',
-      'color: #94a3b8',
+      'color: var(--sv-text-muted)',
       'background: rgba(5, 10, 20, 0.92)',
       'letter-spacing: 0.06em',
     ].join(';');
@@ -624,7 +625,7 @@ export class LoadoutHoverInspector {
     // Lower Section Header: Title + Equipped Status + Ammo/Role Classification
     const headerBlock = document.createElement('div');
     headerBlock.style.cssText =
-      'padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid rgba(51, 65, 85, 0.65);';
+      'padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--sv-hairline);';
 
     const titleRow = document.createElement('div');
     titleRow.style.cssText =
@@ -633,7 +634,7 @@ export class LoadoutHoverInspector {
     this.headerTitleEl = document.createElement('div');
     this.headerTitleEl.className = 'font-display';
     this.headerTitleEl.style.cssText =
-      'font-size: 14px; font-weight: 800; color: #f8fafc; letter-spacing: 0.03em; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
+      'font-size: 14px; font-weight: 800; color: var(--sv-text-primary); letter-spacing: 0.03em; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
 
     this.headerEquippedBadgeEl = document.createElement('span');
     this.headerEquippedBadgeEl.className = 'font-mono-tabular';
@@ -644,9 +645,9 @@ export class LoadoutHoverInspector {
       'font-weight: 700',
       'letter-spacing: 0.04em',
       'padding: 2px 6px',
-      'color: #67e8f9',
-      'background: rgba(8, 47, 73, 0.85)',
-      'border: 1px solid rgba(34, 211, 238, 0.6)',
+      'color: var(--sv-accent-text)',
+      'background: var(--sv-accent-soft)',
+      'border: 1px solid var(--sv-accent-border)',
     ].join(';');
 
     titleRow.appendChild(this.headerTitleEl);
@@ -857,17 +858,12 @@ export class LoadoutHoverInspector {
   private applyFactionTheme(faction: FactionId): void {
     const isMerc = faction === 'mercenary';
     const borderCss = isMerc
-      ? 'rgba(249, 115, 22, 0.72)'
-      : 'rgba(56, 189, 248, 0.62)';
-    const glowCss = isMerc
-      ? 'rgba(234, 88, 12, 0.22)'
-      : 'rgba(14, 165, 233, 0.18)';
+      ? 'rgba(251, 191, 36, 0.42)'
+      : 'rgba(56, 189, 248, 0.42)';
     this.rootEl.style.borderColor = borderCss;
-    this.rootEl.style.boxShadow = `0 18px 42px rgba(0, 0, 0, 0.86), 0 0 24px ${glowCss}, inset 0 1px 0 rgba(148, 163, 184, 0.14)`;
+    this.rootEl.style.boxShadow = '0 14px 36px rgba(0, 0, 0, 0.86)';
 
-    const bracketColor = isMerc
-      ? 'rgba(251, 146, 60, 0.8)'
-      : 'rgba(56, 189, 248, 0.78)';
+    const bracketColor = isMerc ? '#fbbf24' : '#38bdf8';
     const brackets = this.viewportFrameEl.querySelectorAll<HTMLSpanElement>(
       '.inspector-corner-bracket'
     );
@@ -1349,32 +1345,26 @@ export class LoadoutHoverInspector {
       topLine.appendChild(valWrap);
       rowEl.appendChild(topLine);
 
-      // Single-bar split diff visualization track
+      // Single-bar split diff visualization track (8px dense tactical segments)
       const trackEl = document.createElement('div');
-      trackEl.style.cssText = [
-        'position: relative',
-        'width: 100%',
-        'height: 7px',
-        'background: rgba(15, 23, 42, 0.94)',
-        'border: 1px solid rgba(51, 65, 85, 0.6)',
-        'overflow: hidden',
-      ].join(';');
+      trackEl.className = 'sv-bar-track sv-bar-segmented';
+      trackEl.style.cssText = 'width: 100%; height: 8px;';
 
       // Subtle 25% / 50% / 75% tactical scale ticks
       for (let tick = 1; tick <= 3; tick++) {
         const tickEl = document.createElement('span');
         tickEl.style.cssText = `position: absolute; top: 0; bottom: 0; left: ${
           tick * 25
-        }%; width: 1px; background: rgba(148, 163, 184, 0.14); pointer-events: none; z-index: 3;`;
+        }%; width: 1px; background: rgba(148, 163, 184, 0.18); pointer-events: none; z-index: 3;`;
         trackEl.appendChild(tickEl);
       }
 
       if (isSelf || row.diffState === 'same') {
-        // Default Cyan bar for currently equipped part or identical stat
+        // Default faction accent bar for currently equipped part or identical stat
         const fillEl = document.createElement('div');
         fillEl.style.cssText = `position: absolute; top: 0; bottom: 0; left: 0; width: ${row.hoveredPct.toFixed(
           2
-        )}%; background: linear-gradient(90deg, #0891b2 0%, #22d3ee 100%); z-index: 1;`;
+        )}%; background: linear-gradient(90deg, var(--sv-accent) 0%, var(--sv-accent-sub) 100%); z-index: 1;`;
         trackEl.appendChild(fillEl);
       } else if (row.diffState === 'gain') {
         // Common base up to equippedPct + emerald gain highlight segment up to hoveredPct
@@ -1384,7 +1374,7 @@ export class LoadoutHoverInspector {
         const baseEl = document.createElement('div');
         baseEl.style.cssText = `position: absolute; top: 0; bottom: 0; left: 0; width: ${basePct.toFixed(
           2
-        )}%; background: rgba(34, 211, 238, 0.56); z-index: 1;`;
+        )}%; background: rgba(var(--sv-accent-rgb), 0.56); z-index: 1;`;
         trackEl.appendChild(baseEl);
 
         const gainEl = document.createElement('div');
@@ -1392,17 +1382,17 @@ export class LoadoutHoverInspector {
           2
         )}%; width: ${deltaPct.toFixed(
           2
-        )}%; background: #10b981; box-shadow: 0 0 8px rgba(16, 185, 129, 0.6); z-index: 2;`;
+        )}%; background: var(--sv-ok); z-index: 2;`;
         trackEl.appendChild(gainEl);
       } else {
-        // Kept portion up to hoveredPct in cyan + red loss segment from hoveredPct to equippedPct
+        // Kept portion up to hoveredPct in faction accent + red loss segment from hoveredPct to equippedPct
         const keptPct = Math.min(row.hoveredPct, row.equippedPct);
         const lossPct = Math.max(1.5, row.equippedPct - keptPct);
 
         const keptEl = document.createElement('div');
         keptEl.style.cssText = `position: absolute; top: 0; bottom: 0; left: 0; width: ${keptPct.toFixed(
           2
-        )}%; background: linear-gradient(90deg, #0891b2 0%, #22d3ee 100%); z-index: 1;`;
+        )}%; background: linear-gradient(90deg, var(--sv-accent) 0%, var(--sv-accent-sub) 100%); z-index: 1;`;
         trackEl.appendChild(keptEl);
 
         const lossEl = document.createElement('div');
@@ -1410,7 +1400,7 @@ export class LoadoutHoverInspector {
           2
         )}%; width: ${lossPct.toFixed(
           2
-        )}%; background: rgba(239, 68, 68, 0.85); z-index: 2;`;
+        )}%; background: var(--sv-critical); z-index: 2;`;
         trackEl.appendChild(lossEl);
       }
 

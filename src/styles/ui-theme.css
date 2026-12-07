@@ -1,0 +1,463 @@
+/**
+ * @file ui-theme.css
+ * @description Central Tactical Military-OS Design Token System for STEEL VANGUARD.
+ *
+ * - Dual-terrain high-contrast surfaces readable on both dark Urban concrete & bright Desert sand.
+ * - Dynamic Faction Theming synchronized with `document.body.dataset.faction` (`corporate` | `mercenary`).
+ * - Dynamic Layout Coupling Tokens (`--sv-bottom-hud-height`, `--sv-top-hud-height`) preventing overlap.
+ * - Lightweight 60fps geometry (CSS variables, 45° chamfer clip-path, 1px L-brackets, 8px segmented ticks).
+ */
+
+:root,
+body[data-faction='corporate'],
+.theme-corporate {
+  /* Dual-Terrain High-Contrast Surfaces */
+  --sv-bg-deep: rgba(6, 10, 17, 0.90);
+  --sv-bg-hud: rgba(7, 12, 20, 0.86);
+  --sv-bg-elevated: rgba(11, 18, 30, 0.92);
+  --sv-hairline: rgba(148, 163, 184, 0.24);
+  --sv-hairline-strong: rgba(148, 163, 184, 0.42);
+
+  /* Faction Dynamic Accent (Corporate Default) */
+  --sv-accent: #06b6d4;
+  --sv-accent-sub: #38bdf8;
+  --sv-accent-rgb: 6, 182, 212;
+  --sv-accent-soft: rgba(6, 182, 212, 0.14);
+  --sv-accent-border: rgba(56, 189, 248, 0.68);
+  --sv-accent-text: #67e8f9;
+
+  /* Semantic Status Signals */
+  --sv-critical: #ef4444;
+  --sv-critical-soft: rgba(239, 68, 68, 0.20);
+  --sv-ok: #10b981;
+  --sv-ok-soft: rgba(16, 185, 129, 0.16);
+  --sv-warn: #f59e0b;
+  --sv-warn-soft: rgba(245, 158, 11, 0.18);
+  --sv-text-primary: #f8fafc;
+  --sv-text-secondary: #cbd5e1;
+  --sv-text-muted: #94a3b8;
+
+  /* Dynamic Layout Coupling Tokens (Anti-Overlap Guarantee) */
+  --sv-bottom-hud-height: 78px;
+  --sv-top-hud-height: 72px;
+  --sv-bottom-hud-gap: 10px;
+  --sv-death-strip-bottom: calc(var(--sv-bottom-hud-height) + var(--sv-bottom-hud-gap) + 24px);
+}
+
+body[data-faction='mercenary'],
+.theme-mercenary {
+  --sv-accent: #f59e0b;
+  --sv-accent-sub: #fbbf24;
+  --sv-accent-rgb: 245, 158, 11;
+  --sv-accent-soft: rgba(245, 158, 11, 0.15);
+  --sv-accent-border: rgba(251, 191, 36, 0.72);
+  --sv-accent-text: #fde68a;
+}
+
+/* Global Tabular Numerals for Zero Jitter */
+.sv-tabular,
+.font-mono-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================================
+   1. Tactical Chamfered Panel (.sv-panel) — 45° Chamfer + 1px Hairline + L-Brackets
+   ============================================================================ */
+.sv-panel {
+  position: relative;
+  background-color: var(--sv-bg-hud);
+  border: 1px solid var(--sv-hairline);
+  clip-path: polygon(
+    0 0,
+    calc(100% - 10px) 0,
+    100% 10px,
+    100% 100%,
+    10px 100%,
+    0 calc(100% - 10px)
+  );
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+}
+
+.sv-panel-deep {
+  background-color: var(--sv-bg-deep);
+}
+
+.sv-panel-sm {
+  clip-path: polygon(
+    0 0,
+    calc(100% - 7px) 0,
+    100% 7px,
+    100% 100%,
+    7px 100%,
+    0 calc(100% - 7px)
+  );
+}
+
+/* Subtle 1px L-Shaped Corner Brackets (Top-Left & Bottom-Right) */
+.sv-panel::before,
+.sv-panel::after {
+  content: '';
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.sv-panel::before {
+  top: 0;
+  left: 0;
+  border-top: 1.5px solid var(--sv-accent-sub);
+  border-left: 1.5px solid var(--sv-accent-sub);
+}
+
+.sv-panel::after {
+  bottom: 0;
+  right: 0;
+  border-bottom: 1.5px solid var(--sv-accent);
+  border-right: 1.5px solid var(--sv-accent);
+}
+
+/* Frame-only bracket container (no clip-path where overflow-visible or exact canvas fit is needed) */
+.sv-bracket-frame {
+  position: relative;
+  background-color: var(--sv-bg-hud);
+  border: 1px solid var(--sv-hairline);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.62);
+}
+
+.sv-bracket-frame::before,
+.sv-bracket-frame::after {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.sv-bracket-frame::before {
+  top: -1px;
+  left: -1px;
+  border-top: 1.5px solid var(--sv-accent-sub);
+  border-left: 1.5px solid var(--sv-accent-sub);
+}
+
+.sv-bracket-frame::after {
+  bottom: -1px;
+  right: -1px;
+  border-bottom: 1.5px solid var(--sv-accent);
+  border-right: 1.5px solid var(--sv-accent);
+}
+
+/* ============================================================================
+   2. Chamfered Tactical Button (.sv-btn) — Left Accent Rail + 150ms Sweep + Scale(0.98)
+   ============================================================================ */
+.sv-btn {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--sv-bg-deep);
+  border: 1px solid var(--sv-hairline);
+  border-left: 3px solid var(--sv-accent);
+  color: var(--sv-text-primary);
+  clip-path: polygon(
+    0 0,
+    calc(100% - 8px) 0,
+    100% 8px,
+    100% 100%,
+    0 100%
+  );
+  transition:
+    border-color 150ms ease,
+    border-left-width 150ms ease,
+    color 150ms ease,
+    transform 100ms ease;
+  will-change: transform;
+}
+
+.sv-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(var(--sv-accent-rgb), 0.24) 0%,
+    rgba(var(--sv-accent-rgb), 0.06) 65%,
+    transparent 100%
+  );
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.sv-btn > * {
+  position: relative;
+  z-index: 1;
+}
+
+.sv-btn:hover {
+  border-color: var(--sv-accent-border);
+  border-left-width: 5px;
+  color: #ffffff;
+}
+
+.sv-btn:hover::before {
+  transform: scaleX(1);
+}
+
+.sv-btn:active {
+  transform: scale(0.98);
+}
+
+/* Full-Accent Primary Action CTA Button (.sv-btn-primary) */
+.sv-btn-primary {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--sv-accent);
+  border: 1px solid var(--sv-accent-sub);
+  color: #04070e;
+  clip-path: polygon(
+    0 0,
+    calc(100% - 12px) 0,
+    100% 12px,
+    100% 100%,
+    12px 100%,
+    0 calc(100% - 12px)
+  );
+  box-shadow: 0 0 20px rgba(var(--sv-accent-rgb), 0.36);
+  transition:
+    background-color 150ms ease,
+    transform 100ms ease,
+    box-shadow 150ms ease;
+  will-change: transform;
+}
+
+.sv-btn-primary::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.08) 55%,
+    transparent 100%
+  );
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.sv-btn-primary:hover {
+  background-color: var(--sv-accent-sub);
+  box-shadow: 0 0 26px rgba(var(--sv-accent-rgb), 0.52);
+}
+
+.sv-btn-primary:hover::before {
+  transform: scaleX(1);
+}
+
+.sv-btn-primary:active {
+  transform: scale(0.98);
+}
+
+/* Title Vertical Navigation Rail Item (.sv-nav-item) */
+.sv-nav-item {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  padding: 13px 18px 13px 20px;
+  background: linear-gradient(
+    90deg,
+    rgba(7, 12, 20, 0.90) 0%,
+    rgba(7, 12, 20, 0.62) 72%,
+    rgba(7, 12, 20, 0.08) 100%
+  );
+  border-top: 1px solid var(--sv-hairline);
+  border-bottom: 1px solid var(--sv-hairline);
+  border-left: 3px solid rgba(148, 163, 184, 0.42);
+  color: var(--sv-text-primary);
+  text-align: left;
+  transition:
+    border-left-color 150ms ease,
+    border-left-width 150ms ease,
+    transform 100ms ease;
+}
+
+.sv-nav-item::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(var(--sv-accent-rgb), 0.26) 0%,
+    rgba(var(--sv-accent-rgb), 0.08) 55%,
+    transparent 100%
+  );
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.sv-nav-item > * {
+  position: relative;
+  z-index: 1;
+}
+
+.sv-nav-item:hover,
+.sv-nav-item-primary {
+  border-left-color: var(--sv-accent);
+  border-left-width: 5px;
+}
+
+.sv-nav-item-primary::before,
+.sv-nav-item:hover::before {
+  transform: scaleX(1);
+}
+
+.sv-nav-item:active {
+  transform: scale(0.98);
+}
+
+/* ============================================================================
+   3. Selectable Tactical Card (.sv-card) — 1px Hairline + Active Accent Rail
+   ============================================================================ */
+.sv-card {
+  position: relative;
+  background-color: var(--sv-bg-hud);
+  border: 1px solid var(--sv-hairline);
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    transform 100ms ease;
+}
+
+.sv-card:hover {
+  border-color: var(--sv-hairline-strong);
+  background-color: rgba(13, 21, 34, 0.90);
+}
+
+.sv-card-active {
+  border-color: var(--sv-accent-border);
+  border-left: 3px solid var(--sv-accent);
+  background: linear-gradient(
+    90deg,
+    rgba(var(--sv-accent-rgb), 0.18) 0%,
+    rgba(7, 12, 20, 0.90) 68%
+  );
+}
+
+/* ============================================================================
+   4. Dense Tactical Segmented Gauge (.sv-bar-segmented — 8px Ticks, Zero DOM Cost)
+   ============================================================================ */
+.sv-bar-track {
+  position: relative;
+  overflow: hidden;
+  background-color: rgba(3, 6, 12, 0.92);
+  border: 1px solid var(--sv-hairline);
+}
+
+.sv-bar-segmented {
+  position: relative;
+}
+
+.sv-bar-segmented::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0px,
+    transparent 6px,
+    rgba(4, 7, 14, 0.78) 6px,
+    rgba(4, 7, 14, 0.78) 8px
+  );
+}
+
+/* ============================================================================
+   5. Crisp Warning Strip Blink (Strictly for Low Ammo <=20%, Reloading, HP <=30%)
+   ============================================================================ */
+@keyframes svAlertStripBlink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.38;
+  }
+}
+
+.sv-alert-blink {
+  animation: svAlertStripBlink 0.75s ease-in-out infinite;
+  will-change: opacity;
+}
+
+/* ============================================================================
+   6. Compatibility Bridge for Existing `.faction-themed-panel` & `.faction-slot-active`
+   ============================================================================ */
+.theme-corporate .faction-themed-panel,
+.theme-mercenary .faction-themed-panel {
+  background-color: var(--sv-bg-hud);
+  border: 1px solid var(--sv-hairline);
+  border-radius: 0px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.58);
+  clip-path: polygon(
+    0 0,
+    calc(100% - 8px) 0,
+    100% 8px,
+    100% 100%,
+    8px 100%,
+    0 calc(100% - 8px)
+  );
+}
+
+.theme-mercenary .faction-themed-panel::before {
+  height: 2px;
+  background: linear-gradient(90deg, var(--sv-accent) 0%, transparent 100%);
+  opacity: 0.85;
+}
+
+.theme-corporate .faction-slot-active,
+.theme-mercenary .faction-slot-active {
+  background: linear-gradient(
+    90deg,
+    rgba(var(--sv-accent-rgb), 0.22) 0%,
+    rgba(7, 12, 20, 0.92) 72%
+  );
+  border-color: var(--sv-accent-border);
+  border-left: 3px solid var(--sv-accent);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.faction-cta-button {
+  background-color: var(--sv-accent);
+  color: #04070e;
+  border: 1px solid var(--sv-accent-sub);
+  box-shadow: 0 0 18px rgba(var(--sv-accent-rgb), 0.42);
+}
+
+.faction-cta-button:hover {
+  background-color: var(--sv-accent-sub);
+}
+
+/* ============================================================================
+   7. Tactical Hairline Table Utilities (TAB Scoreboard & Match Result)
+   ============================================================================ */
+.sv-table-row-player {
+  background: linear-gradient(
+    90deg,
+    rgba(var(--sv-accent-rgb), 0.22) 0%,
+    rgba(var(--sv-accent-rgb), 0.08) 70%,
+    rgba(var(--sv-accent-rgb), 0.03) 100%
+  );
+  box-shadow: inset 3px 0 0 var(--sv-accent);
+}

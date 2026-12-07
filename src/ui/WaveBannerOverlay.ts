@@ -324,23 +324,21 @@ export class WaveBannerOverlay {
     this.rootEl.appendChild(this.wingWrapEl);
 
     // -------------------------------------------------------------------------
-    // Tier 2: Ultra-Slim Intermission Countdown Bar (top: 98px, height: 38px)
+    // Tier 2: Ultra-Slim Intermission Countdown Bar (coupled dynamically below top HUD)
     // -------------------------------------------------------------------------
     this.intermissionBarEl = document.createElement('div');
-    this.intermissionBarEl.className = 'qv-intermission-bar';
+    this.intermissionBarEl.className = 'qv-intermission-bar sv-panel sv-panel-sm sv-tabular';
     this.intermissionBarEl.style.position = 'absolute';
-    this.intermissionBarEl.style.top = '98px';
+    this.intermissionBarEl.style.top = 'calc(var(--sv-top-hud-height) + 18px)';
     this.intermissionBarEl.style.left = '50%';
-    this.intermissionBarEl.style.height = '38px';
-    this.intermissionBarEl.style.padding = '0 22px';
+    this.intermissionBarEl.style.height = '36px';
+    this.intermissionBarEl.style.padding = '0 18px';
     this.intermissionBarEl.style.display = 'none';
     this.intermissionBarEl.style.alignItems = 'center';
     this.intermissionBarEl.style.justifyContent = 'center';
-    this.intermissionBarEl.style.gap = '14px';
-    this.intermissionBarEl.style.borderTop =
-      '1px solid rgba(52, 211, 153, 0.32)';
-    this.intermissionBarEl.style.borderBottom =
-      '1px solid rgba(34, 211, 238, 0.25)';
+    this.intermissionBarEl.style.gap = '12px';
+    this.intermissionBarEl.style.backgroundColor = 'var(--sv-bg-hud)';
+    this.intermissionBarEl.style.borderColor = 'var(--sv-hairline)';
     this.intermissionBarEl.style.pointerEvents = 'none';
     this.intermissionBarEl.style.opacity = '0';
     this.intermissionBarEl.style.transform = 'translate(-50%, -6px)';
@@ -351,23 +349,21 @@ export class WaveBannerOverlay {
     countdownGroup.style.gap = '7px';
     countdownGroup.style.whiteSpace = 'nowrap';
 
-    const statusDot = document.createElement('span');
-    statusDot.style.width = '6px';
-    statusDot.style.height = '6px';
-    statusDot.style.borderRadius = '9999px';
-    statusDot.style.backgroundColor = '#34d399';
-    statusDot.style.boxShadow = '0 0 8px rgba(52, 211, 153, 0.85)';
-    countdownGroup.appendChild(statusDot);
+    const statusBar = document.createElement('span');
+    statusBar.style.width = '3px';
+    statusBar.style.height = '14px';
+    statusBar.style.backgroundColor = 'var(--sv-ok)';
+    countdownGroup.appendChild(statusBar);
 
     this.intermissionLabelEl = document.createElement('span');
-    this.intermissionLabelEl.className = 'font-mono-tabular';
+    this.intermissionLabelEl.className = 'font-mono-tabular sv-tabular';
     this.intermissionLabelEl.style.fontSize = '12px';
     this.intermissionLabelEl.style.fontWeight = '700';
-    this.intermissionLabelEl.style.color = '#cbd5e1';
+    this.intermissionLabelEl.style.color = 'var(--sv-text-secondary)';
     countdownGroup.appendChild(this.intermissionLabelEl);
 
     this.intermissionTimerEl = document.createElement('span');
-    this.intermissionTimerEl.className = 'font-mono-tabular';
+    this.intermissionTimerEl.className = 'font-mono-tabular sv-tabular';
     this.intermissionTimerEl.style.fontSize = '14px';
     this.intermissionTimerEl.style.fontWeight = '800';
     this.intermissionTimerEl.style.color = '#6ee7b7';
@@ -378,21 +374,19 @@ export class WaveBannerOverlay {
 
     const div1 = document.createElement('span');
     div1.textContent = '|';
-    div1.style.color = 'rgba(148, 163, 184, 0.35)';
+    div1.style.color = 'var(--sv-hairline-strong)';
     div1.style.fontSize = '11px';
     this.intermissionBarEl.appendChild(div1);
 
     this.intermissionSwapBtnEl = document.createElement('button');
     this.intermissionSwapBtnEl.type = 'button';
     this.intermissionSwapBtnEl.className =
-      'font-mono-tabular cursor-pointer transition-colors';
+      'sv-btn font-mono-tabular sv-tabular cursor-pointer';
     this.intermissionSwapBtnEl.style.pointerEvents = 'auto';
     this.intermissionSwapBtnEl.style.padding = '3px 9px';
     this.intermissionSwapBtnEl.style.fontSize = '11px';
     this.intermissionSwapBtnEl.style.fontWeight = '800';
-    this.intermissionSwapBtnEl.style.color = '#67e8f9';
-    this.intermissionSwapBtnEl.style.backgroundColor = 'rgba(6, 182, 212, 0.14)';
-    this.intermissionSwapBtnEl.style.border = '1px solid rgba(6, 182, 212, 0.7)';
+    this.intermissionSwapBtnEl.style.color = 'var(--sv-accent-text)';
     this.intermissionSwapBtnEl.style.whiteSpace = 'nowrap';
     this.intermissionSwapBtnEl.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -403,14 +397,11 @@ export class WaveBannerOverlay {
     this.intermissionF5BtnEl = document.createElement('button');
     this.intermissionF5BtnEl.type = 'button';
     this.intermissionF5BtnEl.className =
-      'font-mono-tabular cursor-pointer transition-colors';
+      'sv-btn-primary font-mono-tabular sv-tabular cursor-pointer';
     this.intermissionF5BtnEl.style.pointerEvents = 'auto';
     this.intermissionF5BtnEl.style.padding = '3px 10px';
     this.intermissionF5BtnEl.style.fontSize = '11px';
     this.intermissionF5BtnEl.style.fontWeight = '800';
-    this.intermissionF5BtnEl.style.color = '#020617';
-    this.intermissionF5BtnEl.style.backgroundColor = '#fbbf24';
-    this.intermissionF5BtnEl.style.border = '1px solid #fde68a';
     this.intermissionF5BtnEl.style.whiteSpace = 'nowrap';
     this.intermissionF5BtnEl.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -421,11 +412,11 @@ export class WaveBannerOverlay {
     // Thin bottom shrinking progress track
     const interProgressTrack = document.createElement('div');
     interProgressTrack.style.position = 'absolute';
-    interProgressTrack.style.left = '12%';
-    interProgressTrack.style.right = '12%';
+    interProgressTrack.style.left = '0';
+    interProgressTrack.style.right = '0';
     interProgressTrack.style.bottom = '0';
     interProgressTrack.style.height = '2px';
-    interProgressTrack.style.backgroundColor = 'rgba(15, 23, 42, 0.7)';
+    interProgressTrack.style.backgroundColor = 'rgba(3, 6, 12, 0.85)';
     interProgressTrack.style.pointerEvents = 'none';
 
     this.intermissionProgressFillEl = document.createElement('div');
@@ -433,7 +424,7 @@ export class WaveBannerOverlay {
     this.intermissionProgressFillEl.style.height = '100%';
     this.intermissionProgressFillEl.style.transformOrigin = 'left center';
     this.intermissionProgressFillEl.style.background =
-      'linear-gradient(90deg, #10b981 0%, #22d3ee 100%)';
+      'linear-gradient(90deg, var(--sv-ok) 0%, var(--sv-accent) 100%)';
     this.intermissionProgressFillEl.style.transform = 'scaleX(1)';
     interProgressTrack.appendChild(this.intermissionProgressFillEl);
     this.intermissionBarEl.appendChild(interProgressTrack);
@@ -441,28 +432,28 @@ export class WaveBannerOverlay {
     this.rootEl.appendChild(this.intermissionBarEl);
 
     // -------------------------------------------------------------------------
-    // Tier 2: Wave 10 Boss Prep Gold/Amber Wing Bar (top: 98px, height: 40px)
+    // Tier 2: Wave 10 Boss Prep Gold/Amber Wing Bar (coupled below top HUD)
     // -------------------------------------------------------------------------
     this.bossPrepBarEl = document.createElement('div');
-    this.bossPrepBarEl.className = 'qv-intermission-bar';
+    this.bossPrepBarEl.className = 'qv-intermission-bar sv-panel sv-panel-sm sv-tabular';
     this.bossPrepBarEl.style.position = 'absolute';
-    this.bossPrepBarEl.style.top = '98px';
+    this.bossPrepBarEl.style.top = 'calc(var(--sv-top-hud-height) + 18px)';
     this.bossPrepBarEl.style.left = '50%';
-    this.bossPrepBarEl.style.height = '40px';
-    this.bossPrepBarEl.style.padding = '0 22px';
+    this.bossPrepBarEl.style.height = '38px';
+    this.bossPrepBarEl.style.padding = '0 18px';
     this.bossPrepBarEl.style.display = 'none';
     this.bossPrepBarEl.style.alignItems = 'center';
     this.bossPrepBarEl.style.justifyContent = 'center';
     this.bossPrepBarEl.style.gap = '12px';
+    this.bossPrepBarEl.style.backgroundColor = 'var(--sv-bg-hud)';
     this.bossPrepBarEl.style.borderTop = '1px solid rgba(245, 158, 11, 0.72)';
     this.bossPrepBarEl.style.borderBottom =
       '1px solid rgba(245, 158, 11, 0.52)';
-    this.bossPrepBarEl.style.boxShadow = '0 0 22px rgba(245, 158, 11, 0.25)';
     this.bossPrepBarEl.style.pointerEvents = 'none';
     this.bossPrepBarEl.style.transform = 'translate(-50%, 0)';
 
     const leftAmberAccent = document.createElement('span');
-    leftAmberAccent.style.width = '18px';
+    leftAmberAccent.style.width = '16px';
     leftAmberAccent.style.height = '2px';
     leftAmberAccent.style.background =
       'linear-gradient(90deg, transparent, #f59e0b)';
@@ -478,7 +469,7 @@ export class WaveBannerOverlay {
     this.bossPrepBarEl.appendChild(this.bossPrepTitleEl);
 
     this.bossPrepTimerEl = document.createElement('span');
-    this.bossPrepTimerEl.className = 'font-mono-tabular';
+    this.bossPrepTimerEl.className = 'font-mono-tabular sv-tabular';
     this.bossPrepTimerEl.style.fontSize = '14px';
     this.bossPrepTimerEl.style.fontWeight = '800';
     this.bossPrepTimerEl.style.color = '#fef3c7';
@@ -491,14 +482,13 @@ export class WaveBannerOverlay {
     this.bossPrepSwapBtnEl = document.createElement('button');
     this.bossPrepSwapBtnEl.type = 'button';
     this.bossPrepSwapBtnEl.className =
-      'font-mono-tabular cursor-pointer transition-colors';
+      'sv-btn font-mono-tabular sv-tabular cursor-pointer';
     this.bossPrepSwapBtnEl.style.pointerEvents = 'auto';
     this.bossPrepSwapBtnEl.style.padding = '3px 9px';
     this.bossPrepSwapBtnEl.style.fontSize = '11px';
     this.bossPrepSwapBtnEl.style.fontWeight = '800';
     this.bossPrepSwapBtnEl.style.color = '#6ee7b7';
-    this.bossPrepSwapBtnEl.style.backgroundColor = 'rgba(16, 185, 129, 0.14)';
-    this.bossPrepSwapBtnEl.style.border = '1px solid rgba(16, 185, 129, 0.65)';
+    this.bossPrepSwapBtnEl.style.borderLeftColor = 'var(--sv-ok)';
     this.bossPrepSwapBtnEl.style.whiteSpace = 'nowrap';
     this.bossPrepSwapBtnEl.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -507,7 +497,7 @@ export class WaveBannerOverlay {
     this.bossPrepBarEl.appendChild(this.bossPrepSwapBtnEl);
 
     this.bossPrepReadyCountEl = document.createElement('span');
-    this.bossPrepReadyCountEl.className = 'font-mono-tabular';
+    this.bossPrepReadyCountEl.className = 'font-mono-tabular sv-tabular';
     this.bossPrepReadyCountEl.style.fontSize = '11px';
     this.bossPrepReadyCountEl.style.fontWeight = '800';
     this.bossPrepReadyCountEl.style.color = '#7dd3fc';
@@ -517,7 +507,7 @@ export class WaveBannerOverlay {
     this.bossPrepReadyBtnEl = document.createElement('button');
     this.bossPrepReadyBtnEl.type = 'button';
     this.bossPrepReadyBtnEl.className =
-      'font-display cursor-pointer transition-colors';
+      'sv-btn-primary font-display cursor-pointer';
     this.bossPrepReadyBtnEl.style.pointerEvents = 'auto';
     this.bossPrepReadyBtnEl.style.padding = '3px 11px';
     this.bossPrepReadyBtnEl.style.fontSize = '11px';
@@ -531,7 +521,7 @@ export class WaveBannerOverlay {
     this.bossPrepBarEl.appendChild(this.bossPrepReadyBtnEl);
 
     const rightAmberAccent = document.createElement('span');
-    rightAmberAccent.style.width = '18px';
+    rightAmberAccent.style.width = '16px';
     rightAmberAccent.style.height = '2px';
     rightAmberAccent.style.background =
       'linear-gradient(270deg, transparent, #f59e0b)';
