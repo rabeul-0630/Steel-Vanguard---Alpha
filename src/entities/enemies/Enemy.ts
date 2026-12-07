@@ -629,6 +629,8 @@ export class TdmBot {
   protected readonly cachedTargetPos = new THREE.Vector3();
   protected cachedTargetDist = Infinity;
   protected cachedTargetHasLos = false;
+  protected cachedStructureTargetActive = false;
+  protected cachedStructureRadiusOffset = 0;
   public isOutnumbered = false;
   protected readonly cachedRegroupPos = new THREE.Vector3();
   /** [Phase 91] TDM-only battlefield-wide numerical disadvantage tactical retreat state (`aliveEnemies - aliveAllies >= 2`) */
@@ -1859,13 +1861,56 @@ export class TdmBot {
     );
     if (targetInfo) {
       this.hasCachedTarget = true;
+      this.cachedStructureTargetActive = false;
+      this.cachedStructureRadiusOffset = 0;
       this.cachedTargetPos.copy(targetInfo.position);
       this.cachedTargetDist = targetInfo.distance;
       this.cachedTargetHasLos = targetInfo.hasLos;
     } else {
-      this.hasCachedTarget = false;
-      this.cachedTargetDist = Infinity;
-      this.cachedTargetHasLos = false;
+      // Fallback: check mode-specific enemy structures (Assault defense turrets / command base)
+      const maxCombatRange = Math.min(
+        _pvpBotViewCornerRadius,
+        Math.max(
+          getWeaponEffectiveRange(this.leftWeaponType),
+          getWeaponEffectiveRange(this.rightWeaponType)
+        )
+      );
+      const structureTarget =
+        enemyManager.botObjectiveStrategy?.resolveStructureCombatTarget?.(
+          this.team,
+          myX,
+          myZ,
+          maxCombatRange,
+          this.cachedTargetPos
+        ) ?? null;
+
+      if (structureTarget) {
+        this.currentTarget = null;
+        this.hasCachedTarget = true;
+        this.cachedStructureTargetActive = true;
+        const rawDist = Math.hypot(
+          this.cachedTargetPos.x - myX,
+          this.cachedTargetPos.z - myZ
+        );
+        this.cachedStructureRadiusOffset = Math.max(
+          0,
+          rawDist - structureTarget.distance
+        );
+        this.cachedTargetDist = structureTarget.distance;
+        this.cachedTargetHasLos =
+          structureTarget.distance <= 5.5 ||
+          this.hasClearLineOfSight(
+            this.cachedTargetPos,
+            Math.max(1.0, structureTarget.distance),
+            obstacles
+          );
+      } else {
+        this.hasCachedTarget = false;
+        this.cachedStructureTargetActive = false;
+        this.cachedStructureRadiusOffset = 0;
+        this.cachedTargetDist = Infinity;
+        this.cachedTargetHasLos = false;
+      }
     }
 
     // 2. Count nearbyAllies (including self = 1) and nearbyEnemies within 28.0m radius,
@@ -2070,6 +2115,23 @@ export class TdmBot {
    * 60fps 매 프레임 부드러운 상체 조준과 이동 보간을 유지합니다.
    */
   protected refreshCurrentTargetKinematics(): void {
+    if (this.cachedStructureTargetActive && this.hasCachedTarget) {
+      const dx = this.cachedTargetPos.x - this.mesh.position.x;
+      const dz = this.cachedTargetPos.z - this.mesh.position.z;
+      if (!isWithinBotCameraView(dx, dz)) {
+        this.hasCachedTarget = false;
+        this.cachedStructureTargetActive = false;
+        this.cachedStructureRadiusOffset = 0;
+        this.cachedTargetDist = Infinity;
+        return;
+      }
+      this.cachedTargetDist = Math.max(
+        0.5,
+        Math.hypot(dx, dz) - this.cachedStructureRadiusOffset
+      );
+      return;
+    }
+
     if (!this.currentTarget) {
       this.hasCachedTarget = false;
       return;
@@ -2149,6 +2211,29 @@ export class TdmBot {
     this.updateBoundingVolumes();
   }
 
+  /**
+   * Aligns upper core and lower legs directly to `facingYaw` while keeping `rootGroup` at identity rotation.
+   * Also primes aim smoothing forward along `facingYaw` so combat starts without rotation drift or snap.
+   */
+  public syncIntroFacingPose(facingYaw: number): void {
+    this.mesh.rotation.set(0, 0, 0);
+    this.botMech.coreGroup.rotation.set(0, facingYaw, 0);
+    const legs = this.botMech.getLegs();
+    legs.group.rotation.set(0, facingYaw, 0);
+    legs.velocity.set(0, 0, 0);
+
+    const fwdX = Math.sin(facingYaw);
+    const fwdZ = Math.cos(facingYaw);
+    this.smoothedMoveDir.set(0, 0, 0);
+    this.smoothedAimPoint.set(
+      this.mesh.position.x + fwdX * 20.0,
+      0,
+      this.mesh.position.z + fwdZ * 20.0
+    );
+    this.hasInitializedSmoothing = true;
+    this.updateBoundingVolumes();
+  }
+
   public update(
     dt: number,
     playerMech: CoreMech,
@@ -2160,6 +2245,15 @@ export class TdmBot {
     onCameraShake?: (intensity: number, duration: number) => void
   ): void {
     if (this.isDead) return;
+
+    // Enforce rootGroup zero-rotation invariant so CoreMech upper/lower body quaternions align with world firing axes
+    if (
+      this.mesh.rotation.x !== 0 ||
+      this.mesh.rotation.y !== 0 ||
+      this.mesh.rotation.z !== 0
+    ) {
+      this.mesh.rotation.set(0, 0, 0);
+    }
 
     this.currentObstacles = obstacles;
     this.currentPlayerMech = playerMech;
@@ -2634,12 +2728,29 @@ export class TdmBot {
       }
     }
 
+    // Apply mode-specific steering avoidance (e.g., Power Plant core +1.6m margin in Assault)
+    if (_moveInputDir.lengthSq() > 0.0001) {
+      enemyManager.botObjectiveStrategy?.applyModeAvoidance?.(
+        this.mesh.position.x,
+        this.mesh.position.z,
+        _moveInputDir
+      );
+    }
+
     // [Phase 75 Requirement 2] Strictly normalize final combined movement vector (forward/retreat + strafe + obstacle avoidance)
     // so opposing vector components never cancel out or diminish actual movement/booster velocity.
     _moveInputDir.y = 0;
     const rawMoveLenSq = _moveInputDir.lengthSq();
     if (rawMoveLenSq > 0.0001) {
       _moveInputDir.multiplyScalar(1.0 / Math.sqrt(rawMoveLenSq));
+      // When patrolling/moving without an active combat target, orient upper body along actual travel heading
+      if (!targetInCameraView) {
+        _aimTargetPoint.set(
+          this.mesh.position.x + _moveInputDir.x * 18.0,
+          0,
+          this.mesh.position.z + _moveInputDir.z * 18.0
+        );
+      }
     } else {
       _moveInputDir.set(0, 0, 0);
     }

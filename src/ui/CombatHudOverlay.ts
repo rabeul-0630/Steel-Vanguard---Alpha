@@ -66,6 +66,17 @@ interface EnemyHudNode {
   readonly targetLabel: HTMLSpanElement;
 }
 
+interface AssaultPlantMarkerNode {
+  readonly id: 'A' | 'B' | 'C';
+  readonly root: HTMLDivElement;
+  readonly bgCircle: SVGCircleElement;
+  readonly ringCircle: SVGCircleElement;
+  readonly letterEl: HTMLSpanElement;
+  readonly lockBadge: HTMLSpanElement;
+  readonly contestedTag: HTMLSpanElement;
+  readonly circumference: number;
+}
+
 interface WeaponHudRefs {
   readonly card: HTMLDivElement;
   readonly slotEl: HTMLSpanElement;
@@ -131,6 +142,7 @@ export class CombatHudOverlay {
   private readonly parentContainer: HTMLElement;
   private readonly overlayRoot: HTMLDivElement;
   private readonly enemyBarsLayer: HTMLDivElement;
+  private readonly assaultMarkersLayer: HTMLDivElement;
   private readonly unsubscribeLangRefresh: () => void;
 
   // Top-Left Enlarged Isometric Diamond 2D Canvas Tactical Minimap refs
@@ -143,6 +155,7 @@ export class CombatHudOverlay {
   private readonly minimapLegendRowEl: HTMLDivElement;
 
   // Bottom-Center Centralized Status Panel DOM refs (HP, Thruster, Left LMB Wing, Right RMB Wing)
+  private readonly bottomHudRootEl: HTMLDivElement;
   private readonly centerPanelEl: HTMLDivElement;
   private readonly hpTitleEl: HTMLSpanElement;
   private readonly hpFillEl: HTMLDivElement;
@@ -172,6 +185,9 @@ export class CombatHudOverlay {
   private readonly enemyNodes = new Map<number, EnemyHudNode>();
   private readonly seenEnemyUids = new Set<number>();
 
+  // [Phase 102] Pooled 3-node in-view projected Power Plant A/B/C world markers (Zero-GC)
+  private readonly assaultPlantMarkers: AssaultPlantMarkerNode[] = [];
+
   private lastMinimapUpdateTime = -1;
   private readonly minimapUpdateInterval = 0.05; // [Phase 73 Requirement 2] 20fps (50ms interval) minimap refresh
 
@@ -194,6 +210,20 @@ export class CombatHudOverlay {
     this.enemyBarsLayer.style.inset = '0';
     this.enemyBarsLayer.style.pointerEvents = 'none';
     this.overlayRoot.appendChild(this.enemyBarsLayer);
+
+    // 1b. [Phase 102] Layer for Projected In-View Assault Power Plant World Markers (A / B / C)
+    this.assaultMarkersLayer = document.createElement('div');
+    this.assaultMarkersLayer.style.position = 'absolute';
+    this.assaultMarkersLayer.style.inset = '0';
+    this.assaultMarkersLayer.style.pointerEvents = 'none';
+    this.overlayRoot.appendChild(this.assaultMarkersLayer);
+
+    const plantIds: readonly ('A' | 'B' | 'C')[] = ['A', 'B', 'C'];
+    for (let i = 0; i < plantIds.length; i++) {
+      const markerNode = this.createAssaultPlantMarkerNode(plantIds[i]);
+      this.assaultPlantMarkers.push(markerNode);
+      this.assaultMarkersLayer.appendChild(markerNode.root);
+    }
 
     // 2. [Phase 24 Requirement 2] Top-Left Enlarged Isometric Diamond 2D HTML `<canvas>` Minimap UI
     const minimap = this.createTopLeftIsometricMinimapPanel();
@@ -218,6 +248,7 @@ export class CombatHudOverlay {
     // 4. [Phase 24 Requirement 3] Centralized Bottom-Center Status Panel
     //    Consolidating Left Weapon (LMB), Thruster Bar + HP Bar, and Right Weapon (RMB)
     const centerHud = this.createCentralizedBottomStatusPanel();
+    this.bottomHudRootEl = centerHud.root;
     this.centerPanelEl = centerHud.centerPanel;
     this.hpTitleEl = centerHud.hpTitleEl;
     this.hpFillEl = centerHud.hpFillEl;
@@ -264,6 +295,11 @@ export class CombatHudOverlay {
     if (this.rightRefs.lastWeaponId) {
       this.rightRefs.nameEl.textContent =
         WEAPON_HUD_CODENAMES[this.rightRefs.lastWeaponId];
+    }
+
+    const contestedText = t('hud_assault_contested_tag');
+    for (let i = 0; i < this.assaultPlantMarkers.length; i++) {
+      this.assaultPlantMarkers[i].contestedTag.textContent = contestedText;
     }
   }
 
@@ -320,6 +356,12 @@ export class CombatHudOverlay {
     const cursorStyle = isPlaying ? 'none' : 'default';
     this.parentContainer.style.cursor = cursorStyle;
     document.body.style.cursor = cursorStyle;
+
+    if (showHud) {
+      window.requestAnimationFrame(() => {
+        this.syncBottomHudSafeOffset();
+      });
+    }
   }
 
   /**
@@ -337,6 +379,23 @@ export class CombatHudOverlay {
       minimapScale < 0.999 ? `scale(${minimapScale.toFixed(3)})` : '';
     // Force an immediate crisp minimap redraw on the next active tick
     this.lastMinimapUpdateTime = -1;
+    this.syncBottomHudSafeOffset();
+  }
+
+  /**
+   * Measures the actual rendered top edge of the bottom combat console and publishes
+   * `--sv-death-strip-bottom` with a guaranteed >=24px vertical safety margin.
+   */
+  private syncBottomHudSafeOffset(): void {
+    if (this.overlayRoot.style.display === 'none') return;
+    const rect = this.bottomHudRootEl.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    const occupiedFromBottom = Math.max(0, window.innerHeight - rect.top);
+    const safeDeathStripBottom = Math.ceil(occupiedFromBottom + 24);
+    document.documentElement.style.setProperty(
+      '--sv-death-strip-bottom',
+      `${safeDeathStripBottom}px`
+    );
   }
 
   /**
@@ -348,6 +407,9 @@ export class CombatHudOverlay {
     }
     this.enemyNodes.clear();
     this.seenEnemyUids.clear();
+    for (let i = 0; i < this.assaultPlantMarkers.length; i++) {
+      this.assaultPlantMarkers[i].root.style.display = 'none';
+    }
   }
 
   /**
@@ -1460,6 +1522,8 @@ export class CombatHudOverlay {
    */
   private createCentralizedBottomStatusPanel() {
     const root = document.createElement('div');
+    root.id = 'sv-bottom-hud';
+    root.dataset.svBottomHud = 'true';
     root.className =
       'fixed left-1/2 -translate-x-1/2 flex items-end justify-center gap-[clamp(10px,1.2vw,18px)] max-w-[96vw] font-mono-tabular sv-tabular select-none';
     root.style.bottom = 'var(--sv-bottom-hud-gap)';
@@ -1782,6 +1846,17 @@ export class CombatHudOverlay {
       viewportWidth,
       viewportHeight
     );
+
+    // 7. [Phase 102] Update Projected In-View Assault Power Plant A/B/C World Markers
+    this.updateAssaultPowerPlantMarkers(
+      gameMode,
+      pvpSubMode,
+      assaultSnapshot,
+      camera,
+      viewportWidth,
+      viewportHeight,
+      elapsedTime
+    );
   }
 
   private updateCrosshair(
@@ -2075,11 +2150,221 @@ export class CombatHudOverlay {
     return { root, iffBadge, track, fillBar, statusTag, targetLabel };
   }
 
+  /**
+   * [Phase 102] Pre-allocates a lightweight pooled DOM/SVG Power Plant world marker
+   * with high-contrast dark backing, clockwise 12-o'clock circular SVG progress ring,
+   * bold A/B/C emblem, lock padlock badge, and compact contested status tag.
+   */
+  private createAssaultPlantMarkerNode(id: 'A' | 'B' | 'C'): AssaultPlantMarkerNode {
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const radius = 18;
+    const circumference = 2 * Math.PI * radius;
+
+    const root = document.createElement('div');
+    root.style.position = 'absolute';
+    root.style.top = '0';
+    root.style.left = '0';
+    root.style.display = 'none';
+    root.style.flexDirection = 'column';
+    root.style.alignItems = 'center';
+    root.style.pointerEvents = 'none';
+    root.style.willChange = 'transform';
+
+    const circleWrap = document.createElement('div');
+    circleWrap.className = 'relative w-[44px] h-[44px] flex items-center justify-center';
+
+    const svg = document.createElementNS(svgNs, 'svg');
+    svg.setAttribute('viewBox', '0 0 44 44');
+    svg.setAttribute('class', 'w-[44px] h-[44px] block overflow-visible');
+
+    const bgCircle = document.createElementNS(svgNs, 'circle');
+    bgCircle.setAttribute('cx', '22');
+    bgCircle.setAttribute('cy', '22');
+    bgCircle.setAttribute('r', String(radius));
+    bgCircle.setAttribute('fill', 'rgba(7, 12, 20, 0.90)');
+    bgCircle.setAttribute('stroke', 'rgba(148, 163, 184, 0.52)');
+    bgCircle.setAttribute('stroke-width', '2.4');
+
+    const ringCircle = document.createElementNS(svgNs, 'circle');
+    ringCircle.setAttribute('cx', '22');
+    ringCircle.setAttribute('cy', '22');
+    ringCircle.setAttribute('r', String(radius));
+    ringCircle.setAttribute('fill', 'none');
+    ringCircle.setAttribute('stroke', '#64748b');
+    ringCircle.setAttribute('stroke-width', '3.4');
+    ringCircle.setAttribute('stroke-linecap', 'butt');
+    ringCircle.setAttribute('transform', 'rotate(-90 22 22)');
+    ringCircle.setAttribute('stroke-dasharray', circumference.toFixed(2));
+    ringCircle.setAttribute('stroke-dashoffset', circumference.toFixed(2));
+
+    svg.append(bgCircle, ringCircle);
+
+    const letterEl = document.createElement('span');
+    letterEl.className =
+      'absolute inset-0 flex items-center justify-center font-display text-[15px] font-black leading-none text-slate-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] select-none';
+    letterEl.textContent = id;
+
+    const lockBadge = document.createElement('span');
+    lockBadge.className =
+      'absolute -bottom-0.5 -right-0.5 w-[15px] h-[15px] bg-rose-950 border border-rose-500 flex items-center justify-center';
+    lockBadge.style.display = 'none';
+    lockBadge.innerHTML =
+      '<svg viewBox="0 0 16 16" class="w-2.5 h-2.5 text-rose-200" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.2" y="7.2" width="9.6" height="6.8" rx="1"/><path d="M5.4 7.2V5.3a2.6 2.6 0 0 1 5.2 0v1.9"/></svg>';
+
+    circleWrap.append(svg, letterEl, lockBadge);
+
+    const contestedTag = document.createElement('span');
+    contestedTag.className =
+      'mt-0.5 px-1.5 py-[1px] bg-[rgba(7,12,20,0.92)] border border-red-400 font-mono-tabular text-[10px] font-extrabold leading-tight tracking-[0.08em] text-red-100 whitespace-nowrap';
+    contestedTag.textContent = t('hud_assault_contested_tag');
+    contestedTag.style.display = 'none';
+
+    root.append(circleWrap, contestedTag);
+    return {
+      id,
+      root,
+      bgCircle,
+      ringCircle,
+      letterEl,
+      lockBadge,
+      contestedTag,
+      circumference,
+    };
+  }
+
+  /**
+   * [Phase 102] Projects Power Plant A/B/C core tops (y = 7.6m) to screen space for
+   * in-view Power Plants only and syncs clockwise capture gauge, lock state, and contest pulse.
+   */
+  private updateAssaultPowerPlantMarkers(
+    gameMode: GameMode,
+    pvpSubMode: PvpSubMode,
+    assaultSnapshot: AssaultMinimapSnapshot | null,
+    camera: THREE.Camera,
+    viewportWidth: number,
+    viewportHeight: number,
+    elapsedTime: number
+  ): void {
+    const isAssaultActive =
+      gameMode === 'tdm' && pvpSubMode === 'assault' && assaultSnapshot !== null;
+    if (!isAssaultActive) {
+      for (let i = 0; i < this.assaultPlantMarkers.length; i++) {
+        this.assaultPlantMarkers[i].root.style.display = 'none';
+      }
+      return;
+    }
+
+    const plants = assaultSnapshot.powerPlants;
+    const contestWave = 0.5 + 0.5 * Math.sin(elapsedTime * 8.5);
+    const contestIsWhite = contestWave >= 0.5;
+
+    for (let i = 0; i < this.assaultPlantMarkers.length; i++) {
+      const marker = this.assaultPlantMarkers[i];
+      let matchedPlant: AssaultMinimapSnapshot['powerPlants'][number] | null = null;
+      for (let j = 0; j < plants.length; j++) {
+        if (plants[j].id === marker.id) {
+          matchedPlant = plants[j];
+          break;
+        }
+      }
+
+      if (!matchedPlant) {
+        marker.root.style.display = 'none';
+        continue;
+      }
+
+      _projectedPos.set(matchedPlant.x, 7.6, matchedPlant.z);
+      _projectedPos.project(camera);
+
+      // Strictly render in-view Power Plants only (no edge-clamping off-screen)
+      if (
+        _projectedPos.z > 1 ||
+        _projectedPos.z < -1 ||
+        _projectedPos.x < -0.98 ||
+        _projectedPos.x > 0.98 ||
+        _projectedPos.y < -0.98 ||
+        _projectedPos.y > 0.98
+      ) {
+        marker.root.style.display = 'none';
+        continue;
+      }
+
+      const screenX = (_projectedPos.x * 0.5 + 0.5) * viewportWidth;
+      const screenY = (-_projectedPos.y * 0.5 + 0.5) * viewportHeight;
+      marker.root.style.display = 'flex';
+      marker.root.style.transform = `translate3d(${screenX.toFixed(
+        1
+      )}px, ${screenY.toFixed(1)}px, 0) translate(-50%, -50%)`;
+
+      const absFrac = Math.max(
+        0,
+        Math.min(1, Math.abs(matchedPlant.captureProgress) / 100)
+      );
+      const dashOffset = marker.circumference * (1 - absFrac);
+      marker.ringCircle.style.strokeDashoffset = dashOffset.toFixed(2);
+
+      if (matchedPlant.isLocked) {
+        marker.ringCircle.setAttribute('stroke', '#ef4444');
+        marker.bgCircle.setAttribute('stroke', 'rgba(239, 68, 68, 0.85)');
+        marker.letterEl.style.color = '#fecdd3';
+        marker.lockBadge.style.display = 'flex';
+        marker.contestedTag.style.display = 'none';
+      } else if (matchedPlant.isContested) {
+        const ringColor = contestIsWhite ? '#f8fafc' : '#ef4444';
+        const borderColor = contestIsWhite ? '#ef4444' : '#f8fafc';
+        marker.ringCircle.setAttribute('stroke', ringColor);
+        marker.bgCircle.setAttribute('stroke', borderColor);
+        marker.letterEl.style.color = '#ffffff';
+        marker.lockBadge.style.display = 'none';
+        marker.contestedTag.style.display = 'inline-block';
+        marker.contestedTag.style.borderColor = borderColor;
+        marker.contestedTag.style.color = contestIsWhite ? '#ffffff' : '#fecaca';
+      } else if (
+        matchedPlant.owner === 'corporate' ||
+        matchedPlant.captureProgress > 1
+      ) {
+        marker.ringCircle.setAttribute('stroke', '#06b6d4');
+        marker.bgCircle.setAttribute(
+          'stroke',
+          matchedPlant.owner === 'corporate'
+            ? 'rgba(6, 182, 212, 0.80)'
+            : 'rgba(148, 163, 184, 0.48)'
+        );
+        marker.letterEl.style.color =
+          matchedPlant.owner === 'corporate' ? '#cffafe' : '#e2e8f0';
+        marker.lockBadge.style.display = 'none';
+        marker.contestedTag.style.display = 'none';
+      } else if (
+        matchedPlant.owner === 'mercenary' ||
+        matchedPlant.captureProgress < -1
+      ) {
+        marker.ringCircle.setAttribute('stroke', '#f59e0b');
+        marker.bgCircle.setAttribute(
+          'stroke',
+          matchedPlant.owner === 'mercenary'
+            ? 'rgba(245, 158, 11, 0.80)'
+            : 'rgba(148, 163, 184, 0.48)'
+        );
+        marker.letterEl.style.color =
+          matchedPlant.owner === 'mercenary' ? '#fef3c7' : '#e2e8f0';
+        marker.lockBadge.style.display = 'none';
+        marker.contestedTag.style.display = 'none';
+      } else {
+        marker.ringCircle.setAttribute('stroke', '#64748b');
+        marker.bgCircle.setAttribute('stroke', 'rgba(148, 163, 184, 0.55)');
+        marker.letterEl.style.color = '#f1f5f9';
+        marker.lockBadge.style.display = 'none';
+        marker.contestedTag.style.display = 'none';
+      }
+    }
+  }
+
   public dispose(): void {
     this.unsubscribeLangRefresh();
     document.body.style.cursor = 'default';
     this.parentContainer.style.cursor = 'default';
     this.enemyNodes.clear();
+    this.assaultPlantMarkers.length = 0;
     this.overlayRoot.remove();
   }
 }

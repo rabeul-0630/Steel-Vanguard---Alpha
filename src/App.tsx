@@ -17,15 +17,9 @@ import {
   SURVIVAL_DIFFICULTY_CONFIG,
   SurvivalDifficulty,
 } from './config/SceneConfig';
-import {
-  MAIN_FRAMES_CONFIG,
-  MainFrameType,
-  CAMO_PALETTES,
-  CAMO_KEYS,
-} from './config/MechConfig';
+import { MAIN_FRAMES_CONFIG } from './config/MechConfig';
 import {
   WEAPONS_CONFIG,
-  WeaponType,
   BULLET_POOL_INITIAL_SIZE,
 } from './config/WeaponConfig';
 import {
@@ -40,16 +34,16 @@ import {
 import { WeaponTelemetryState } from './entities/weapons/BaseWeapon';
 import { TabStatusOverlay } from './ui/TabStatusOverlay';
 import { MatchResultOverlay } from './ui/MatchResultOverlay';
+import { LoadoutHoverInspector } from './ui/LoadoutHoverInspector';
 import {
-  LoadoutHoverInspector,
-  computeWeaponCardSummary,
-} from './ui/LoadoutHoverInspector';
+  HangarLoadoutOverlay,
+  type HangarTabId,
+} from './ui/HangarLoadoutOverlay';
 import { DeathRespawnOverlay } from './ui/DeathRespawnOverlay';
 import { WaveBannerOverlay } from './ui/WaveBannerOverlay';
 import { PVP_RESPAWN_WAIT_SEC, SURVIVAL_RESPAWN_WAIT_SEC } from './modes';
 import { usePwaInstall } from './ui/usePwaInstall';
 import {
-  Crosshair,
   Download,
   Globe,
   Shield,
@@ -57,8 +51,6 @@ import {
   Play,
   Pause,
   RotateCcw,
-  Wrench,
-  Palette,
   Map as MapIcon,
   Swords,
   Users,
@@ -92,21 +84,6 @@ const INITIAL_RIGHT_TELEMETRY: WeaponTelemetryState = {
   reloadProgress: 100,
   chamberProgress: 100,
 };
-
-const WEAPON_KEYS: WeaponType[] = [
-  'machineGun',
-  'railgun',
-  'flamethrower',
-  'missileLauncher',
-  'twinCannon',
-  'smoothboreCannon',
-];
-
-const MAIN_FRAME_KEYS: MainFrameType[] = [
-  'lightweight',
-  'balanced',
-  'heavyweight',
-];
 
 const MAP_KEYS: MapType[] = ['urban', 'desert'];
 const DIFFICULTY_KEYS: SurvivalDifficulty[] = ['easy', 'normal', 'hard'];
@@ -153,21 +130,6 @@ const PVE_SUBMODE_KEYS: Record<
   },
 };
 
-function renderTierPips(tier: 1 | 2 | 3, activeColorClass: string) {
-  return (
-    <span className="inline-flex items-center gap-[0.25vw]">
-      {[1, 2, 3].map((step) => (
-        <i
-          key={step}
-          className={`inline-block w-[clamp(8px,0.65vw,13px)] h-[clamp(6px,0.5vh,10px)] rounded-[1px] ${
-            step <= tier ? activeColorClass : 'bg-slate-800'
-          }`}
-        />
-      ))}
-    </span>
-  );
-}
-
 function formatTdmTimer(totalSeconds: number): string {
   const clamped = Math.max(0, Math.floor(totalSeconds));
   const mins = Math.floor(clamped / 60);
@@ -188,10 +150,8 @@ export default function App() {
   const modeSelectLayerRef = useRef<HTMLDivElement | null>(null);
   const loadingLayerRef = useRef<HTMLDivElement | null>(null);
   const factionSelectLayerRef = useRef<HTMLDivElement | null>(null);
-  const preMatchLayerRef = useRef<HTMLDivElement | null>(null);
   const countdownLayerRef = useRef<HTMLDivElement | null>(null);
   const playingHeaderRef = useRef<HTMLDivElement | null>(null);
-  const swapMenuLayerRef = useRef<HTMLDivElement | null>(null);
   const pausedLayerRef = useRef<HTMLDivElement | null>(null);
   const resultLayerRef = useRef<HTMLDivElement | null>(null);
 
@@ -213,8 +173,10 @@ export default function App() {
   const [uiGameState, setUiGameState] = useState<GameState>('TITLE');
   // [Phase 87 Requirement 2] In-Game TAB Tactical Status Overlay toggle state
   const [isTabOverlayOpen, setIsTabOverlayOpen] = useState(false);
-  // [Phase 61 Requirement 1 & 2] Loadout Tab State ('frame' vs 'weapons')
-  const [loadoutTab, setLoadoutTab] = useState<'frame' | 'weapons'>('frame');
+  // Shared 3-Column Fixed Hangar & Field Armory 4-Tab State ('frame' | 'leftArm' | 'rightArm' | 'camo')
+  const [hangarTab, setHangarTab] = useState<HangarTabId>('frame');
+  const [inspectorInstance, setInspectorInstance] =
+    useState<LoadoutHoverInspector | null>(null);
   const [swapLockNotice, setSwapLockNotice] = useState(false);
   const [isLoadingFadingOut, setIsLoadingFadingOut] = useState(false);
   // [Phase 79 Requirement 1] Dedicated Hangar Return Transition Overlay phase & run key
@@ -382,8 +344,12 @@ export default function App() {
         setShowStartBanner(false);
       }
 
-      if (nextState !== 'PRE_MATCH' && nextState !== 'SWAP_MENU') {
-        hoverInspectorRef.current?.hideImmediate();
+      if (nextState === 'PRE_MATCH') {
+        setHangarTab('frame');
+      } else if (nextState === 'SWAP_MENU') {
+        setHangarTab('leftArm');
+      } else {
+        hoverInspectorRef.current?.pause();
       }
 
       if (nextState !== 'PLAYING' && nextState !== 'SWAP_MENU') {
@@ -420,10 +386,6 @@ export default function App() {
         factionSelectLayerRef.current.style.display =
           nextState === 'FACTION_SELECT' ? 'flex' : 'none';
       }
-      if (preMatchLayerRef.current) {
-        preMatchLayerRef.current.style.display =
-          nextState === 'PRE_MATCH' ? 'flex' : 'none';
-      }
       if (countdownLayerRef.current) {
         countdownLayerRef.current.style.display =
           nextState === 'COUNTDOWN' ? 'flex' : 'none';
@@ -431,10 +393,6 @@ export default function App() {
       if (playingHeaderRef.current) {
         playingHeaderRef.current.style.display =
           nextState === 'PLAYING' ? 'flex' : 'none';
-      }
-      if (swapMenuLayerRef.current) {
-        swapMenuLayerRef.current.style.display =
-          nextState === 'SWAP_MENU' ? 'flex' : 'none';
       }
       if (pausedLayerRef.current) {
         pausedLayerRef.current.style.display =
@@ -678,7 +636,7 @@ export default function App() {
           setShowStartBanner(true);
           const tHideStart = window.setTimeout(() => {
             setShowStartBanner(false);
-          }, 750);
+          }, 900);
           countdownTimersRef.current.push(tHideStart);
         }
       },
@@ -850,16 +808,15 @@ export default function App() {
     ? 'theme-mercenary'
     : 'theme-corporate';
 
-  // Single shared mini WebGL hover inspector lifecycle (1 renderer instance max, full dispose on unmount)
+  // Single shared mini WebGL inspector lifecycle (1 renderer instance max, docked in right fixed panel, full dispose on unmount)
   useEffect(() => {
     const inspector = new LoadoutHoverInspector();
     hoverInspectorRef.current = inspector;
-    const handleResize = () => inspector.hideImmediate();
-    window.addEventListener('resize', handleResize);
+    setInspectorInstance(inspector);
     return () => {
-      window.removeEventListener('resize', handleResize);
       inspector.dispose();
       hoverInspectorRef.current = null;
+      setInspectorInstance(null);
     };
   }, []);
 
@@ -955,27 +912,14 @@ export default function App() {
     });
   }, [telemetry, uiGameState]);
 
-  // Immediately hide inspector & pause 3D turntable loop on tab switch or when leaving Hangar / Field Armory
+  // Smoothly orient central 3D showcase Mech toward the active Hangar / Field Armory tab (0° / +18° / -18°)
   useEffect(() => {
-    hoverInspectorRef.current?.hideImmediate();
-  }, [uiGameState, loadoutTab]);
-
-  // Live-sync diff baseline & camo/faction if player clicks a slot while hovering
-  useEffect(() => {
-    hoverInspectorRef.current?.syncLiveLoadoutState({
-      leftWeapon: telemetry.leftWeapon.id,
-      rightWeapon: telemetry.rightWeapon.id,
-      mainFrame: telemetry.mainFrameType,
-      camoId: telemetry.camoId,
-      faction: activePlayerFaction,
-    });
-  }, [
-    telemetry.leftWeapon.id,
-    telemetry.rightWeapon.id,
-    telemetry.mainFrameType,
-    telemetry.camoId,
-    activePlayerFaction,
-  ]);
+    if (uiGameState === 'PRE_MATCH' || uiGameState === 'SWAP_MENU') {
+      engineRef.current?.setHangarFocusTab(hangarTab);
+    } else {
+      hoverInspectorRef.current?.pause();
+    }
+  }, [uiGameState, hangarTab]);
 
   // Refresh localized inspector copy when language toggles
   useEffect(() => {
@@ -986,43 +930,6 @@ export default function App() {
   useEffect(() => {
     document.body.dataset.faction = activePlayerFaction;
   }, [activePlayerFaction]);
-
-  const handleWeaponCardEnter = useCallback(
-    (side: 'left' | 'right', weaponType: WeaponType, el: HTMLElement) => {
-      hoverInspectorRef.current?.show({
-        kind: 'weapon',
-        side,
-        weaponType,
-        equippedWeaponType:
-          side === 'left'
-            ? telemetry.leftWeapon.id
-            : telemetry.rightWeapon.id,
-        faction: activePlayerFaction,
-        anchorRect: el.getBoundingClientRect(),
-        placement: side === 'left' ? 'right' : 'left',
-      });
-    },
-    [telemetry.leftWeapon.id, telemetry.rightWeapon.id, activePlayerFaction]
-  );
-
-  const handleFrameCardEnter = useCallback(
-    (frameType: MainFrameType, el: HTMLElement) => {
-      hoverInspectorRef.current?.show({
-        kind: 'frame',
-        frameType,
-        equippedFrameType: telemetry.mainFrameType,
-        faction: activePlayerFaction,
-        camoId: telemetry.camoId,
-        anchorRect: el.getBoundingClientRect(),
-        placement: 'top',
-      });
-    },
-    [telemetry.mainFrameType, telemetry.camoId, activePlayerFaction]
-  );
-
-  const handleLoadoutCardLeave = useCallback(() => {
-    hoverInspectorRef.current?.hide();
-  }, []);
 
   return (
     <div
@@ -1770,420 +1677,48 @@ export default function App() {
       </div>
 
       {/* =====================================================================
-          [STATE 06] PRE-MATCH PART SELECTION ('PRE_MATCH' — Faction-Themed Spawn Point Loadout Setup)
+          [STATE 06 & SWAP_MENU] SHARED 3-COLUMN FIXED HANGAR & FIELD ARMORY ([B])
          ===================================================================== */}
-      <div
-        ref={preMatchLayerRef}
-        style={{ display: 'none' }}
-        className="fixed inset-0 z-30 flex flex-col justify-between py-2.5 px-3.5 bg-gradient-to-b from-black/78 via-transparent to-black/86 pointer-events-none"
-      >
-        {/* Top Pre-Match Header + Faction Assignment Banner (`max-w-[820px]`) */}
-        <div className="flex flex-col gap-1.5 w-full max-w-[820px] mx-auto pointer-events-auto">
-          <div className="faction-themed-panel flex items-center justify-between w-full px-3.5 py-1.5">
-            <div className="flex items-center gap-2.5">
-              <Wrench
-                className={`w-4 h-4 ${
-                  isMercenaryTheme ? 'text-orange-400' : 'text-cyan-400'
-                }`}
-              />
-              <div>
-                <div
-                  className={`text-[clamp(0.58rem,0.68vw,0.74rem)] font-mono-tabular font-bold tracking-widest ${
-                    isMercenaryTheme ? 'text-orange-400' : 'text-cyan-300'
-                  }`}
-                >
-                  {t('prematch_state_badge')} ({currentMapShortName} ·{' '}
-                  {telemetry.majorCategory === 'pvp'
-                    ? `${telemetry.tdmTeamSize}v${telemetry.tdmTeamSize} ${
-                        telemetry.pvpSubMode === 'assault'
-                          ? t('mode_assault')
-                          : telemetry.pvpSubMode === 'domination'
-                          ? t('mode_domination')
-                          : t('mode_tdm')
-                      }`
-                    : `${t('mode_pve')} ${
-                        telemetry.pveSubMode === 'boss'
-                          ? t('mode_boss_play')
-                          : telemetry.pveSubMode === 'multiplayer'
-                          ? t('mode_multi_play')
-                          : t('mode_solo_play')
-                      }`}
-                  )
-                </div>
-                <h2 className="font-display text-[clamp(0.78rem,0.94vw,1.04rem)] font-extrabold text-white tracking-wider">
-                  {t('prematch_header_title')}
-                </h2>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              {telemetry.majorCategory === 'pvp' && (
-                <button
-                  type="button"
-                  onClick={() => setUIState('FACTION_SELECT')}
-                  className="sv-btn px-2.5 py-1 font-mono-tabular text-[clamp(0.62rem,0.72vw,0.78rem)] font-bold text-[var(--sv-accent-text)] cursor-pointer"
-                >
-                  <span>{t('ui_return_to_faction_select')}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleReturnToModeSelect}
-                className="sv-btn px-2.5 py-1 font-mono-tabular text-[clamp(0.62rem,0.72vw,0.78rem)] font-bold text-slate-200 cursor-pointer"
-              >
-                <span>{t('ui_return_to_mode_map')}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Simplified Matchup Banner: [선택 진영] [총 인원수] vs [총 인원수] [상대 진영] */}
-          {telemetry.majorCategory === 'pvp' ? (
-            <div className="faction-themed-panel flex items-center justify-center gap-3 w-full px-4 py-1.5 font-display sv-tabular">
-              <span
-                className={`text-[clamp(0.86rem,1.06vw,1.18rem)] font-extrabold tracking-wide ${
-                  isMercenaryTheme ? 'text-amber-400' : 'text-cyan-300'
-                }`}
-              >
-                {isMercenaryTheme
-                  ? t('faction_mercenary')
-                  : t('faction_corporate')}{' '}
-                {telemetry.tdmTeamSize}
-              </span>
-              <span className="px-2 py-0.5 bg-[#050911] border border-[var(--sv-hairline-strong)] font-mono-tabular text-[clamp(0.68rem,0.8vw,0.9rem)] text-amber-400 font-extrabold tracking-widest">
-                vs
-              </span>
-              <span className="text-[clamp(0.86rem,1.06vw,1.18rem)] font-extrabold tracking-wide text-rose-400">
-                {telemetry.tdmTeamSize}{' '}
-                {isMercenaryTheme
-                  ? t('faction_corporate')
-                  : t('faction_mercenary')}
-              </span>
-            </div>
-          ) : (
-            <div className="faction-themed-panel flex items-center justify-between w-full px-3 py-1.5 font-mono-tabular text-[clamp(0.62rem,0.72vw,0.78rem)]">
-              <span className="text-amber-300 font-extrabold">
-                {t('prematch_pve_division_prefix')} (
-                {t(PVE_SUBMODE_KEYS[telemetry.pveSubMode].nameKey)})
-              </span>
-              <span className="text-emerald-300 font-bold">
-                {t('prematch_pve_difficulty_prefix')}{' '}
-                {t(`diff_${telemetry.survivalDifficulty}_name`)} (
-                {t('prematch_pve_lives_prefix')} {telemetry.survivalMaxLives}
-                {t('mode_lives_suffix')})
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* TAB 2 ('weapons'): Expanded Left & Right Weapon Panels */}
-        <div
-          style={{ display: loadoutTab === 'weapons' ? 'flex' : 'none' }}
-          className="w-full items-center justify-between my-auto px-2 pointer-events-none"
-        >
-          {/* Far-Left Edge: Expanded Left Arm Weapon Selector (LMB) */}
-          <div className="faction-themed-panel sv-tabular w-[clamp(310px,31vw,430px)] max-w-[430px] p-3.5 pointer-events-auto">
-            <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-[var(--sv-hairline)]">
-              <div className="flex items-center gap-1.5">
-                <Crosshair className="w-4 h-4 text-[var(--sv-accent-sub)]" />
-                <span className="font-display text-[clamp(0.78rem,0.92vw,1.02rem)] font-extrabold tracking-wider text-[var(--sv-accent-text)]">
-                  {t('mech_left_arm_lmb')}
-                </span>
-              </div>
-              <span className="text-[clamp(0.62rem,0.72vw,0.8rem)] font-mono-tabular font-bold text-[var(--sv-accent-sub)]">
-                LEFT
-              </span>
-            </div>
-
-            <div
-              className="flex flex-col gap-1.5"
-              onMouseLeave={handleLoadoutCardLeave}
-            >
-              {WEAPON_KEYS.map((wType) => {
-                const summary = computeWeaponCardSummary(wType);
-                const active = telemetry.leftWeapon.id === wType;
-                return (
-                  <button
-                    key={wType}
-                    type="button"
-                    onClick={() => engineRef.current?.setLeftWeaponType(wType)}
-                    onMouseEnter={(e) =>
-                      handleWeaponCardEnter('left', wType, e.currentTarget)
-                    }
-                    onMouseLeave={handleLoadoutCardLeave}
-                    className={`sv-card px-3 py-2 text-left cursor-pointer ${
-                      active ? 'sv-card-active text-white' : 'text-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-[clamp(0.76rem,0.88vw,0.96rem)] font-extrabold truncate">
-                        {t(`weapon_name_${wType}`)}
-                      </span>
-                      <span className="text-[clamp(0.56rem,0.66vw,0.72rem)] font-mono-tabular font-bold shrink-0 px-1.5 py-0.5 bg-[var(--sv-accent-soft)] border border-[var(--sv-accent-border)] text-[var(--sv-accent-text)]">
-                        {t(summary.ammoTagKey)}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3 mt-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
-                          {t('card_mini_firepower')}
-                        </span>
-                        <div className="sv-bar-track sv-bar-segmented flex-1 h-2">
-                          <div
-                            className={`h-full ${
-                              isMercenaryTheme ? 'bg-amber-400' : 'bg-cyan-400'
-                            }`}
-                            style={{ width: `${summary.firepowerPct}%` }}
-                          />
-                        </div>
-                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-100 shrink-0">
-                          {summary.damage}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
-                          {t('card_mini_reload')}
-                        </span>
-                        <div className="sv-bar-track sv-bar-segmented flex-1 h-2">
-                          <div
-                            className="h-full bg-emerald-400"
-                            style={{ width: `${summary.reloadSpeedPct}%` }}
-                          />
-                        </div>
-                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-100 shrink-0">
-                          {summary.reloadDuration.toFixed(1)}s
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Center Safe Zone: Zoomed-in Live 3D Player Mech at Spawn Point */}
-
-          {/* Far-Right Edge: Expanded Right Arm Weapon Selector (RMB) */}
-          <div className="faction-themed-panel sv-tabular w-[clamp(310px,31vw,430px)] max-w-[430px] p-3.5 pointer-events-auto">
-            <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-[var(--sv-hairline)]">
-              <div className="flex items-center gap-1.5">
-                <Crosshair className="w-4 h-4 text-[var(--sv-accent-sub)]" />
-                <span className="font-display text-[clamp(0.78rem,0.92vw,1.02rem)] font-extrabold tracking-wider text-[var(--sv-accent-text)]">
-                  {t('mech_right_arm_rmb')}
-                </span>
-              </div>
-              <span className="text-[clamp(0.62rem,0.72vw,0.8rem)] font-mono-tabular font-bold text-[var(--sv-accent-sub)]">
-                RIGHT
-              </span>
-            </div>
-
-            <div
-              className="flex flex-col gap-1.5"
-              onMouseLeave={handleLoadoutCardLeave}
-            >
-              {WEAPON_KEYS.map((wType) => {
-                const summary = computeWeaponCardSummary(wType);
-                const active = telemetry.rightWeapon.id === wType;
-                return (
-                  <button
-                    key={wType}
-                    type="button"
-                    onClick={() => engineRef.current?.setRightWeaponType(wType)}
-                    onMouseEnter={(e) =>
-                      handleWeaponCardEnter('right', wType, e.currentTarget)
-                    }
-                    onMouseLeave={handleLoadoutCardLeave}
-                    className={`sv-card px-3 py-2 text-left cursor-pointer ${
-                      active ? 'sv-card-active text-white' : 'text-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-[clamp(0.76rem,0.88vw,0.96rem)] font-extrabold truncate">
-                        {t(`weapon_name_${wType}`)}
-                      </span>
-                      <span className="text-[clamp(0.56rem,0.66vw,0.72rem)] font-mono-tabular font-bold shrink-0 px-1.5 py-0.5 bg-[var(--sv-accent-soft)] border border-[var(--sv-accent-border)] text-[var(--sv-accent-text)]">
-                        {t(summary.ammoTagKey)}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3 mt-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
-                          {t('card_mini_firepower')}
-                        </span>
-                        <div className="sv-bar-track sv-bar-segmented flex-1 h-2">
-                          <div
-                            className={`h-full ${
-                              isMercenaryTheme ? 'bg-amber-400' : 'bg-sky-400'
-                            }`}
-                            style={{ width: `${summary.firepowerPct}%` }}
-                          />
-                        </div>
-                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-100 shrink-0">
-                          {summary.damage}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
-                          {t('card_mini_reload')}
-                        </span>
-                        <div className="sv-bar-track sv-bar-segmented flex-1 h-2">
-                          <div
-                            className="h-full bg-emerald-400"
-                            style={{ width: `${summary.reloadSpeedPct}%` }}
-                          />
-                        </div>
-                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-100 shrink-0">
-                          {summary.reloadDuration.toFixed(1)}s
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom Area: [TAB 1 Main Frame Panel] + [Tab Switcher Buttons] + [Fixed READY Button] */}
-        <div className="flex flex-col items-center gap-2.5 w-full max-w-[1040px] mx-auto pointer-events-auto">
-          {/* TAB 1 ('frame'): Wide Main Frame + Camo Panel */}
-          <div
-            style={{ display: loadoutTab === 'frame' ? 'block' : 'none' }}
-            className="faction-themed-panel sv-tabular w-full px-4 py-3"
-          >
-            <div className="flex flex-col gap-2 mb-2.5 pb-2 border-b border-[var(--sv-hairline)]">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <Shield className="w-4 h-4 text-[var(--sv-accent-sub)]" />
-                  <span className="font-display text-[clamp(0.76rem,0.9vw,1.0rem)] font-extrabold tracking-wider text-[var(--sv-accent-text)]">
-                    {t('mech_main_frame_and_camo')}
-                  </span>
-                </div>
-                <Palette className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              </div>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 w-full">
-                {CAMO_KEYS.map((cId) => {
-                  const camo = CAMO_PALETTES[cId];
-                  const active = telemetry.camoId === cId;
-                  const primaryColor = `#${camo.primaryHex
-                    .toString(16)
-                    .padStart(6, '0')}`;
-                  const visorColor = `#${camo.visorHex
-                    .toString(16)
-                    .padStart(6, '0')}`;
-                  return (
-                    <button
-                      key={cId}
-                      type="button"
-                      onClick={() => engineRef.current?.setCamoPalette(cId)}
-                      className={`sv-card flex items-center justify-center gap-1.5 px-2 py-1 text-[clamp(0.62rem,0.72vw,0.78rem)] font-mono-tabular font-bold cursor-pointer whitespace-nowrap overflow-hidden ${
-                        active ? 'sv-card-active text-white' : 'text-slate-400'
-                      }`}
-                    >
-                      <span
-                        className="inline-flex items-center justify-center w-3 h-3 rounded-full border border-white/35 shrink-0"
-                        style={{ backgroundColor: primaryColor }}
-                      >
-                        <span
-                          className="inline-block w-1.5 h-1.5 rounded-full"
-                          style={{ backgroundColor: visorColor }}
-                        />
-                      </span>
-                      <span className="truncate">{t(`camo_${cId}`)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div
-              className="grid grid-cols-1 md:grid-cols-3 gap-3"
-              onMouseLeave={handleLoadoutCardLeave}
-            >
-              {MAIN_FRAME_KEYS.map((fType) => {
-                const spec = MAIN_FRAMES_CONFIG[fType];
-                const active = telemetry.mainFrameType === fType;
-                return (
-                  <button
-                    key={fType}
-                    type="button"
-                    onClick={() => engineRef.current?.setMainFrameType(fType)}
-                    onMouseEnter={(e) =>
-                      handleFrameCardEnter(fType, e.currentTarget)
-                    }
-                    onMouseLeave={handleLoadoutCardLeave}
-                    className={`sv-card px-3.5 py-2.5 text-left cursor-pointer ${
-                      active ? 'sv-card-active text-white' : 'text-slate-300'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="font-display text-[clamp(0.8rem,0.94vw,1.04rem)] font-extrabold break-words">
-                        {t(`frame_${fType}_full`)}
-                      </span>
-                      <span className="text-[clamp(0.62rem,0.72vw,0.78rem)] font-mono-tabular font-bold shrink-0 text-[var(--sv-accent-text)]">
-                        {spec.codeName}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[clamp(0.62rem,0.72vw,0.78rem)] font-mono-tabular text-slate-200 mt-1.5">
-                      <span className="flex items-center gap-1.5">
-                        SPD {renderTierPips(spec.speedTier, 'bg-cyan-400')}
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        AP {renderTierPips(spec.durabilityTier, 'bg-emerald-400')}
-                      </span>
-                    </div>
-
-                    <div className="text-[clamp(0.64rem,0.74vw,0.82rem)] font-mono-tabular text-slate-100 break-words leading-relaxed mt-1.5">
-                      {t(`frame_${fType}`)} | {t('stat_hp_label')}: {spec.maxHp} |{' '}
-                      {t('stat_thruster_label')}: {spec.maxThruster} |{' '}
-                      {t('stat_spd_label')}: {spec.maxSpeed}m/s
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Two Loadout Tab Switcher Buttons */}
-          <div className="grid grid-cols-2 gap-3 w-full max-w-[680px]">
-            <button
-              type="button"
-              onClick={() => setLoadoutTab('frame')}
-              className={`sv-panel sv-panel-sm sv-card flex items-center justify-center gap-2 px-5 py-2.5 font-display text-[clamp(0.78rem,0.94vw,1.04rem)] font-extrabold tracking-wider cursor-pointer ${
-                loadoutTab === 'frame'
-                  ? 'sv-card-active text-white'
-                  : 'opacity-80 hover:opacity-100 text-slate-300'
-              }`}
-            >
-              <Shield className="w-4 h-4 text-[var(--sv-accent-sub)]" />
-              <span>{t('loadout_tab_frame')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setLoadoutTab('weapons')}
-              className={`sv-panel sv-panel-sm sv-card flex items-center justify-center gap-2 px-5 py-2.5 font-display text-[clamp(0.78rem,0.94vw,1.04rem)] font-extrabold tracking-wider cursor-pointer ${
-                loadoutTab === 'weapons'
-                  ? 'sv-card-active text-white'
-                  : 'opacity-80 hover:opacity-100 text-slate-300'
-              }`}
-            >
-              <Crosshair className="w-4 h-4 text-[var(--sv-accent-sub)]" />
-              <span>{t('loadout_tab_weapons')}</span>
-            </button>
-          </div>
-
-          {/* Permanently Fixed Bottom [READY / 전투 돌입] Button */}
-          <button
-            type="button"
-            onClick={handleReadyStartCountdown}
-            className="sv-btn-primary flex items-center gap-2.5 px-12 py-2.5 font-display text-[clamp(0.86rem,1.08vw,1.18rem)] font-extrabold tracking-[0.18em] cursor-pointer"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            <span>{t('ui_ready_combat')}</span>
-          </button>
-        </div>
-      </div>
+      <HangarLoadoutOverlay
+        mode={uiGameState === 'SWAP_MENU' ? 'SWAP_MENU' : 'PRE_MATCH'}
+        isOpen={uiGameState === 'PRE_MATCH' || uiGameState === 'SWAP_MENU'}
+        lang={lang}
+        telemetry={telemetry}
+        activeFaction={activePlayerFaction}
+        isMercenaryTheme={isMercenaryTheme}
+        currentMapShortName={currentMapShortName}
+        activeTab={hangarTab}
+        onChangeTab={setHangarTab}
+        inspector={inspectorInstance}
+        onSelectFrame={(fType) => engineRef.current?.setMainFrameType(fType)}
+        onSelectLeftWeapon={(wType) =>
+          engineRef.current?.setLeftWeaponType(wType)
+        }
+        onSelectRightWeapon={(wType) =>
+          engineRef.current?.setRightWeaponType(wType)
+        }
+        onSelectCamo={(cId) => engineRef.current?.setCamoPalette(cId)}
+        onReturnToFactionSelect={() => setUIState('FACTION_SELECT')}
+        onReturnToModeSelect={handleReturnToModeSelect}
+        onDeploy={handleReadyStartCountdown}
+        onTriggerTdmRespawn={() => {
+          engineRef.current?.triggerTdmRespawnIfReady();
+          setUIState('PLAYING');
+        }}
+        onSurvivalQuickAction={() => {
+          if (telemetry.survivalPhase === 'BOSS_STAGING_PREP') {
+            engineRef.current?.togglePlayerBossPrepReady();
+          } else {
+            engineRef.current?.skipWaitTimer();
+            setUIState('PLAYING');
+          }
+        }}
+        onCloseArmory={() =>
+          setUIState(
+            engineRef.current?.isCustomIntroActive() ? 'COUNTDOWN' : 'PLAYING'
+          )
+        }
+      />
 
       {/* =====================================================================
           [STATE 6] COUNTDOWN SEQUENCE ('COUNTDOWN': [ 3 ] -> [ 2 ] -> [ 1 ] -> [ 작전 개시 / ENGAGE ])
@@ -2350,7 +1885,7 @@ export default function App() {
                     <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-5 w-[1px] bg-red-400/75" />
                   </div>
                   <div className="mt-2 flex justify-center">
-                    <div className="bg-[#140507]/90 border border-red-500/80 px-2.5 py-0.5 font-mono-tabular text-[clamp(0.62rem,0.74vw,0.8rem)] font-extrabold tracking-[0.14em] text-red-300 whitespace-nowrap shadow-[0_0_14px_rgba(239,68,68,0.45)]">
+                    <div className="bg-[rgba(7,12,20,0.88)] border border-red-500 px-3 py-1 font-mono-tabular text-[clamp(0.66rem,0.78vw,0.84rem)] font-extrabold tracking-[0.14em] text-red-100 whitespace-nowrap shadow-[0_0_18px_rgba(239,68,68,0.58)]">
                       {t('assault_intro_lock_label')}
                     </div>
                   </div>
@@ -2402,15 +1937,44 @@ export default function App() {
 
       {/* [ 작전 개시 / ENGAGE ] Impact Banner right as `PLAYING` begins */}
       {showStartBanner && uiGameState === 'PLAYING' && (
-        <div className="fixed top-[10vh] left-1/2 -translate-x-1/2 z-30 flex flex-col items-center pointer-events-none">
-          <div
-            key={countdownAnimKey}
-            className="animate-countdown-step font-display text-[clamp(2.2rem,4.2vw,4.6rem)] font-extrabold tracking-[0.16em] text-amber-400 bg-black/80 px-6 py-1.5 border-y-2 border-amber-400/80 hud-glow-amber drop-shadow-[0_0_32px_rgba(245,158,11,0.9)]"
-          >
-            {telemetry.pvpSubMode === 'assault'
-              ? t('assault_intro_engage')
-              : t('countdown_start')}
-          </div>
+        <div className="fixed top-[10.5vh] left-1/2 -translate-x-1/2 z-30 flex flex-col items-center pointer-events-none select-none">
+          {telemetry.pvpSubMode === 'assault' ? (
+            <div
+              key={countdownAnimKey}
+              className="animate-countdown-step h-[46px] max-h-[56px] flex items-center justify-center gap-3.5 px-10 bg-gradient-to-r from-transparent via-[#040812]/80 to-transparent"
+            >
+              <span
+                className={`h-[2px] w-[clamp(52px,8vw,124px)] bg-gradient-to-r from-transparent ${
+                  isMercenaryTheme
+                    ? 'to-amber-400 shadow-[0_0_14px_rgba(245,158,11,0.85)]'
+                    : 'to-cyan-400 shadow-[0_0_14px_rgba(6,182,212,0.85)]'
+                }`}
+              />
+              <span
+                className={`font-display text-[clamp(1.35rem,2.1vw,2.1rem)] leading-none font-extrabold tracking-[0.22em] whitespace-nowrap ${
+                  isMercenaryTheme
+                    ? 'text-amber-300 drop-shadow-[0_0_20px_rgba(245,158,11,0.9)]'
+                    : 'text-cyan-300 drop-shadow-[0_0_20px_rgba(6,182,212,0.9)]'
+                }`}
+              >
+                {t('assault_intro_engage')}
+              </span>
+              <span
+                className={`h-[2px] w-[clamp(52px,8vw,124px)] bg-gradient-to-l from-transparent ${
+                  isMercenaryTheme
+                    ? 'to-amber-400 shadow-[0_0_14px_rgba(245,158,11,0.85)]'
+                    : 'to-cyan-400 shadow-[0_0_14px_rgba(6,182,212,0.85)]'
+                }`}
+              />
+            </div>
+          ) : (
+            <div
+              key={countdownAnimKey}
+              className="animate-countdown-step font-display text-[clamp(2.2rem,4.2vw,4.6rem)] font-extrabold tracking-[0.16em] text-amber-400 bg-black/80 px-6 py-1.5 border-y-2 border-amber-400/80 hud-glow-amber drop-shadow-[0_0_32px_rgba(245,158,11,0.9)]"
+            >
+              {t('countdown_start')}
+            </div>
+          )}
         </div>
       )}
 
@@ -2535,47 +2099,56 @@ export default function App() {
                         );
                         let badgeStyle =
                           'bg-[#070c16] border-[var(--sv-hairline-strong)] text-slate-200';
-                        let barColor = 'bg-slate-300';
+                        let fillStyle = 'bg-slate-400/35 border-t border-slate-300/80';
 
                         if (plant.isLocked) {
                           badgeStyle =
-                            'bg-rose-950/90 border-rose-500 text-rose-200';
-                          barColor = 'bg-rose-500';
+                            'bg-rose-950/90 border-rose-500 text-rose-100';
+                          fillStyle = 'bg-rose-600/50 border-t border-rose-300/90';
                         } else if (plant.isContested) {
                           badgeStyle =
-                            'bg-amber-950/90 border-amber-400 text-amber-300 sv-alert-blink';
-                          barColor = 'bg-amber-400';
+                            'bg-[#13090d] border-red-400 text-white sv-alert-blink';
+                          fillStyle =
+                            plant.captureProgress > 1
+                              ? 'bg-cyan-500/40 border-t border-white/90'
+                              : plant.captureProgress < -1
+                              ? 'bg-amber-500/40 border-t border-white/90'
+                              : 'bg-red-500/35 border-t border-white/90';
                         } else if (plant.owner === 'corporate') {
                           badgeStyle =
-                            'bg-sky-950/90 border-sky-400 text-sky-200';
-                          barColor = 'bg-sky-400';
+                            'bg-[#061822] border-cyan-400 text-cyan-100';
+                          fillStyle = 'bg-cyan-500/45 border-t border-cyan-300/95';
                         } else if (plant.owner === 'mercenary') {
                           badgeStyle =
-                            'bg-amber-950/90 border-amber-500 text-amber-200';
-                          barColor = 'bg-amber-500';
+                            'bg-[#1f1305] border-amber-500 text-amber-100';
+                          fillStyle = 'bg-amber-500/45 border-t border-amber-300/95';
                         } else if (plant.captureProgress > 1) {
-                          barColor = 'bg-sky-400';
+                          badgeStyle =
+                            'bg-[#07131e] border-cyan-400/75 text-cyan-200';
+                          fillStyle = 'bg-cyan-500/45 border-t border-cyan-300/90';
                         } else if (plant.captureProgress < -1) {
-                          barColor = 'bg-amber-500';
+                          badgeStyle =
+                            'bg-[#1a1106] border-amber-500/75 text-amber-200';
+                          fillStyle = 'bg-amber-500/45 border-t border-amber-300/90';
                         }
 
                         return (
                           <div
                             key={plant.id}
-                            className={`relative overflow-hidden min-w-[34px] px-2 py-0.5 border flex items-center justify-center gap-0.5 ${badgeStyle}`}
+                            className={`relative overflow-hidden min-w-[34px] h-[24px] px-2 border flex items-center justify-center gap-0.5 ${badgeStyle}`}
                           >
-                            <span className="font-display text-[clamp(0.7rem,0.84vw,0.92rem)] font-extrabold leading-none">
+                            {absProg > 0 && (
+                              <div
+                                className={`pointer-events-none absolute inset-x-0 bottom-0 transition-all duration-100 ${fillStyle}`}
+                                style={{ height: `${absProg}%` }}
+                              />
+                            )}
+                            <span className="relative z-10 font-display text-[clamp(0.7rem,0.84vw,0.92rem)] font-extrabold leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
                               {plant.id}
                             </span>
                             {plant.isLocked && (
-                              <Lock className="w-2.5 h-2.5 text-rose-300 shrink-0" />
+                              <Lock className="relative z-10 w-2.5 h-2.5 text-rose-200 shrink-0" />
                             )}
-                            <div className="absolute left-0 right-0 bottom-0 h-[3px] bg-black/75">
-                              <div
-                                className={`h-full transition-all duration-100 ${barColor}`}
-                                style={{ width: `${absProg}%` }}
-                              />
-                            </div>
                           </div>
                         );
                       })}
@@ -3054,395 +2627,15 @@ export default function App() {
           {/* [B] Armory Swap Locked 1-Line Notice */}
           {swapLockNotice && !telemetry.canSwapParts && (
             <div className="qv-intermission-bar px-4 py-1 border-y border-rose-500/85 font-mono-tabular text-[clamp(0.62rem,0.72vw,0.78rem)] font-extrabold text-rose-300 tracking-wide whitespace-nowrap">
-              {t('hud_swap_locked_toast')}
+              {telemetry.gameMode === 'tdm'
+                ? t('hud_swap_locked_toast_pvp')
+                : t('hud_swap_locked_toast')}
             </div>
           )}
         </div>
       )}
 
-      {/* =====================================================================
-          IN-GAME RUNTIME WEAPON / MAIN FRAME SWAP OVERLAY ('SWAP_MENU' via 'B' Key)
-         ===================================================================== */}
-      <div
-        ref={swapMenuLayerRef}
-        style={{ display: 'none' }}
-        className="fixed inset-0 z-30 flex flex-col justify-between py-2.5 px-3.5 bg-gradient-to-b from-black/75 via-transparent to-black/82 pointer-events-none"
-      >
-        {/* Top Bar (`max-w-[780px]`) */}
-        <div className="faction-themed-panel flex items-center justify-between w-full max-w-[780px] mx-auto px-3.5 py-1.5 pointer-events-auto">
-          <div className="flex items-center gap-2">
-            <Wrench
-              className={`w-4 h-4 ${
-                isMercenaryTheme ? 'text-orange-400' : 'text-cyan-400'
-              }`}
-            />
-            <div>
-              <div
-                className={`text-[clamp(0.58rem,0.68vw,0.74rem)] font-mono-tabular font-bold tracking-widest ${
-                  isMercenaryTheme ? 'text-orange-400' : 'text-cyan-300'
-                }`}
-              >
-                {telemetry.gameMode === 'tdm' && telemetry.isRespawnWaiting
-                  ? telemetry.isTdmRespawnReady
-                    ? t('swap_tdm_respawn_ready_banner')
-                    : `${t('swap_tdm_respawn_wait_banner')} ${telemetry.respawnWaitTimer.toFixed(
-                        1
-                      )}s`
-                  : telemetry.survivalPhase === 'RESPAWN_WAIT'
-                  ? `${t('swap_surv_respawn_wait_banner')} ${telemetry.respawnWaitTimer.toFixed(
-                      1
-                    )}s`
-                  : telemetry.survivalPhase === 'BOSS_STAGING_PREP'
-                  ? `${t('swap_boss_staging_banner')} ${formatTdmTimer(
-                      telemetry.bossPrepTimer
-                    )}`
-                  : telemetry.survivalPhase === 'WAVE_CLEAR_WAIT'
-                  ? `${t('swap_surv_wave_clear_banner')} ${telemetry.waveIntermissionTimer.toFixed(
-                      1
-                    )}s`
-                  : t('swap_field_rearm_banner')}
-              </div>
-              <h2 className="font-display text-[clamp(0.76rem,0.92vw,1.02rem)] font-extrabold text-white tracking-wider">
-                {t('swap_header_title')}
-              </h2>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            {telemetry.gameMode === 'tdm' &&
-              telemetry.isRespawnWaiting &&
-              telemetry.isTdmRespawnReady && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    engineRef.current?.triggerTdmRespawnIfReady();
-                    setUIState('PLAYING');
-                  }}
-                  className="sv-btn-primary px-3 py-1 font-display text-[clamp(0.66rem,0.78vw,0.86rem)] font-extrabold tracking-wider cursor-pointer"
-                >
-                  <span>{t('ui_space_click_base_respawn')}</span>
-                </button>
-              )}
-            {telemetry.gameMode === 'survival' && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (telemetry.survivalPhase === 'BOSS_STAGING_PREP') {
-                    engineRef.current?.togglePlayerBossPrepReady();
-                  } else {
-                    engineRef.current?.skipWaitTimer();
-                    setUIState('PLAYING');
-                  }
-                }}
-                className="sv-btn px-3 py-1 font-display text-[clamp(0.66rem,0.78vw,0.86rem)] font-extrabold tracking-wider text-emerald-300 cursor-pointer"
-              >
-                <span>
-                  {telemetry.survivalPhase === 'BOSS_STAGING_PREP'
-                    ? t('boss_staging_ready_btn')
-                    : t('ui_f5_start_now')}
-                </span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() =>
-                setUIState(engineRef.current?.isCustomIntroActive() ? 'COUNTDOWN' : 'PLAYING')
-              }
-              className="sv-btn-primary px-3.5 py-1 font-display text-[clamp(0.66rem,0.78vw,0.86rem)] font-extrabold tracking-wider cursor-pointer"
-            >
-              <span>{t('ui_resume_combat')}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* SWAP_MENU Tab 2 ('weapons'): Expanded Left & Right Weapon Panels */}
-        <div
-          style={{ display: loadoutTab === 'weapons' ? 'flex' : 'none' }}
-          className="w-full items-center justify-between my-auto px-2 pointer-events-none"
-        >
-          {/* Far-Left Edge: Expanded Left Arm Weapon Selector */}
-          <div className="faction-themed-panel sv-tabular w-[clamp(310px,31vw,430px)] max-w-[430px] p-3.5 pointer-events-auto">
-            <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-[var(--sv-hairline)]">
-              <div className="flex items-center gap-1.5">
-                <Crosshair className="w-4 h-4 text-[var(--sv-accent-sub)]" />
-                <span className="font-display text-[clamp(0.78rem,0.92vw,1.02rem)] font-extrabold tracking-wider text-[var(--sv-accent-text)]">
-                  {t('mech_left_arm_lmb')}
-                </span>
-              </div>
-              <span className="text-[clamp(0.62rem,0.72vw,0.8rem)] font-mono-tabular font-bold text-[var(--sv-accent-sub)]">
-                LEFT
-              </span>
-            </div>
-
-            <div
-              className="flex flex-col gap-1.5"
-              onMouseLeave={handleLoadoutCardLeave}
-            >
-              {WEAPON_KEYS.map((wType) => {
-                const summary = computeWeaponCardSummary(wType);
-                const active = telemetry.leftWeapon.id === wType;
-                return (
-                  <button
-                    key={wType}
-                    type="button"
-                    onClick={() => engineRef.current?.setLeftWeaponType(wType)}
-                    onMouseEnter={(e) =>
-                      handleWeaponCardEnter('left', wType, e.currentTarget)
-                    }
-                    onMouseLeave={handleLoadoutCardLeave}
-                    className={`sv-card px-3 py-2 text-left cursor-pointer ${
-                      active ? 'sv-card-active text-white' : 'text-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-[clamp(0.76rem,0.88vw,0.96rem)] font-extrabold truncate">
-                        {t(`weapon_name_${wType}`)}
-                      </span>
-                      <span className="text-[clamp(0.56rem,0.66vw,0.72rem)] font-mono-tabular font-bold shrink-0 px-1.5 py-0.5 bg-[var(--sv-accent-soft)] border border-[var(--sv-accent-border)] text-[var(--sv-accent-text)]">
-                        {t(summary.ammoTagKey)}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3 mt-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
-                          {t('card_mini_firepower')}
-                        </span>
-                        <div className="sv-bar-track sv-bar-segmented flex-1 h-2">
-                          <div
-                            className={`h-full ${
-                              isMercenaryTheme ? 'bg-amber-400' : 'bg-cyan-400'
-                            }`}
-                            style={{ width: `${summary.firepowerPct}%` }}
-                          />
-                        </div>
-                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-100 shrink-0">
-                          {summary.damage}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
-                          {t('card_mini_reload')}
-                        </span>
-                        <div className="sv-bar-track sv-bar-segmented flex-1 h-2">
-                          <div
-                            className="h-full bg-emerald-400"
-                            style={{ width: `${summary.reloadSpeedPct}%` }}
-                          />
-                        </div>
-                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-100 shrink-0">
-                          {summary.reloadDuration.toFixed(1)}s
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Center Safe Zone: Zoomed-in Live 3D Player Mech Preview */}
-
-          {/* Far-Right Edge: Expanded Right Arm Weapon Selector */}
-          <div className="faction-themed-panel sv-tabular w-[clamp(310px,31vw,430px)] max-w-[430px] p-3.5 pointer-events-auto">
-            <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-[var(--sv-hairline)]">
-              <div className="flex items-center gap-1.5">
-                <Crosshair className="w-4 h-4 text-[var(--sv-accent-sub)]" />
-                <span className="font-display text-[clamp(0.78rem,0.92vw,1.02rem)] font-extrabold tracking-wider text-[var(--sv-accent-text)]">
-                  {t('mech_right_arm_rmb')}
-                </span>
-              </div>
-              <span className="text-[clamp(0.62rem,0.72vw,0.8rem)] font-mono-tabular font-bold text-[var(--sv-accent-sub)]">
-                RIGHT
-              </span>
-            </div>
-
-            <div
-              className="flex flex-col gap-1.5"
-              onMouseLeave={handleLoadoutCardLeave}
-            >
-              {WEAPON_KEYS.map((wType) => {
-                const summary = computeWeaponCardSummary(wType);
-                const active = telemetry.rightWeapon.id === wType;
-                return (
-                  <button
-                    key={wType}
-                    type="button"
-                    onClick={() => engineRef.current?.setRightWeaponType(wType)}
-                    onMouseEnter={(e) =>
-                      handleWeaponCardEnter('right', wType, e.currentTarget)
-                    }
-                    onMouseLeave={handleLoadoutCardLeave}
-                    className={`sv-card px-3 py-2 text-left cursor-pointer ${
-                      active ? 'sv-card-active text-white' : 'text-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-[clamp(0.76rem,0.88vw,0.96rem)] font-extrabold truncate">
-                        {t(`weapon_name_${wType}`)}
-                      </span>
-                      <span className="text-[clamp(0.56rem,0.66vw,0.72rem)] font-mono-tabular font-bold shrink-0 px-1.5 py-0.5 bg-[var(--sv-accent-soft)] border border-[var(--sv-accent-border)] text-[var(--sv-accent-text)]">
-                        {t(summary.ammoTagKey)}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3 mt-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
-                          {t('card_mini_firepower')}
-                        </span>
-                        <div className="sv-bar-track sv-bar-segmented flex-1 h-2">
-                          <div
-                            className={`h-full ${
-                              isMercenaryTheme ? 'bg-amber-400' : 'bg-sky-400'
-                            }`}
-                            style={{ width: `${summary.firepowerPct}%` }}
-                          />
-                        </div>
-                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-100 shrink-0">
-                          {summary.damage}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[clamp(0.56rem,0.64vw,0.7rem)] font-mono-tabular text-slate-400 shrink-0">
-                          {t('card_mini_reload')}
-                        </span>
-                        <div className="sv-bar-track sv-bar-segmented flex-1 h-2">
-                          <div
-                            className="h-full bg-emerald-400"
-                            style={{ width: `${summary.reloadSpeedPct}%` }}
-                          />
-                        </div>
-                        <span className="text-[clamp(0.58rem,0.66vw,0.72rem)] font-mono-tabular font-bold text-slate-100 shrink-0">
-                          {summary.reloadDuration.toFixed(1)}s
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom Area: [TAB 1 Main Frame Panel] + [Tab Switcher Buttons] */}
-        <div className="flex flex-col items-center gap-2.5 w-full max-w-[1040px] mx-auto pointer-events-auto">
-          <div
-            style={{ display: loadoutTab === 'frame' ? 'block' : 'none' }}
-            className="faction-themed-panel sv-tabular w-full px-4 py-3"
-          >
-            <div className="flex flex-col gap-2 mb-2.5 pb-2 border-b border-[var(--sv-hairline)]">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <Shield className="w-4 h-4 text-[var(--sv-accent-sub)]" />
-                  <span className="font-display text-[clamp(0.76rem,0.9vw,1.0rem)] font-extrabold tracking-wider text-[var(--sv-accent-text)]">
-                    {t('mech_main_frame_and_camo')}
-                  </span>
-                </div>
-                <Palette className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              </div>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 w-full">
-                {CAMO_KEYS.map((cId) => {
-                  const camo = CAMO_PALETTES[cId];
-                  const active = telemetry.camoId === cId;
-                  const primaryColor = `#${camo.primaryHex
-                    .toString(16)
-                    .padStart(6, '0')}`;
-                  const visorColor = `#${camo.visorHex
-                    .toString(16)
-                    .padStart(6, '0')}`;
-                  return (
-                    <button
-                      key={cId}
-                      type="button"
-                      onClick={() => engineRef.current?.setCamoPalette(cId)}
-                      className={`sv-card flex items-center justify-center gap-1.5 px-2 py-1 text-[clamp(0.62rem,0.72vw,0.78rem)] font-mono-tabular font-bold cursor-pointer whitespace-nowrap overflow-hidden ${
-                        active ? 'sv-card-active text-white' : 'text-slate-400'
-                      }`}
-                    >
-                      <span
-                        className="inline-flex items-center justify-center w-3 h-3 rounded-full border border-white/35 shrink-0"
-                        style={{ backgroundColor: primaryColor }}
-                      >
-                        <span
-                          className="inline-block w-1.5 h-1.5 rounded-full"
-                          style={{ backgroundColor: visorColor }}
-                        />
-                      </span>
-                      <span className="truncate">{t(`camo_${cId}`)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div
-              className="grid grid-cols-1 md:grid-cols-3 gap-3"
-              onMouseLeave={handleLoadoutCardLeave}
-            >
-              {MAIN_FRAME_KEYS.map((fType) => {
-                const spec = MAIN_FRAMES_CONFIG[fType];
-                const active = telemetry.mainFrameType === fType;
-                return (
-                  <button
-                    key={fType}
-                    type="button"
-                    onClick={() => engineRef.current?.setMainFrameType(fType)}
-                    onMouseEnter={(e) =>
-                      handleFrameCardEnter(fType, e.currentTarget)
-                    }
-                    onMouseLeave={handleLoadoutCardLeave}
-                    className={`sv-card px-3.5 py-2.5 text-left cursor-pointer ${
-                      active ? 'sv-card-active text-white' : 'text-slate-300'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="font-display text-[clamp(0.8rem,0.94vw,1.04rem)] font-extrabold break-words">
-                        {t(`frame_${fType}_full`)}
-                      </span>
-                      <span className="text-[clamp(0.62rem,0.72vw,0.78rem)] font-mono-tabular font-bold shrink-0 text-[var(--sv-accent-text)]">
-                        {spec.codeName}
-                      </span>
-                    </div>
-                    <div className="text-[clamp(0.64rem,0.74vw,0.82rem)] font-mono-tabular text-slate-100 break-words leading-relaxed mt-1.5">
-                      {t(`frame_${fType}`)} | {t('stat_hp_label')}: {spec.maxHp} |{' '}
-                      {t('stat_thruster_label')}: {spec.maxThruster} |{' '}
-                      {t('stat_spd_label')}: {spec.maxSpeed}m/s
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Two Loadout Tab Switcher Buttons */}
-          <div className="grid grid-cols-2 gap-3 w-full max-w-[680px]">
-            <button
-              type="button"
-              onClick={() => setLoadoutTab('frame')}
-              className={`sv-panel sv-panel-sm sv-card flex items-center justify-center gap-2 px-5 py-2.5 font-display text-[clamp(0.78rem,0.94vw,1.04rem)] font-extrabold tracking-wider cursor-pointer ${
-                loadoutTab === 'frame'
-                  ? 'sv-card-active text-white'
-                  : 'opacity-80 hover:opacity-100 text-slate-300'
-              }`}
-            >
-              <Shield className="w-4 h-4 text-[var(--sv-accent-sub)]" />
-              <span>{t('loadout_tab_frame')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setLoadoutTab('weapons')}
-              className={`sv-panel sv-panel-sm sv-card flex items-center justify-center gap-2 px-5 py-2.5 font-display text-[clamp(0.78rem,0.94vw,1.04rem)] font-extrabold tracking-wider cursor-pointer ${
-                loadoutTab === 'weapons'
-                  ? 'sv-card-active text-white'
-                  : 'opacity-80 hover:opacity-100 text-slate-300'
-              }`}
-            >
-              <Crosshair className="w-4 h-4 text-[var(--sv-accent-sub)]" />
-              <span>{t('loadout_tab_weapons')}</span>
-            </button>
-          </div>
-        </div>
-      </div>
+      {/* Field Armory ('SWAP_MENU' via 'B' Key) shares the unified <HangarLoadoutOverlay /> above */}
 
       {/* =====================================================================
           PAUSE MODAL ('PAUSED' via 'ESC' Key)
@@ -3494,6 +2687,8 @@ export default function App() {
               <span>
                 {telemetry.canSwapParts
                   ? t('ui_swap_parts_btn_open')
+                  : telemetry.gameMode === 'tdm'
+                  ? t('ui_swap_parts_btn_locked_pvp')
                   : t('ui_swap_parts_btn_locked')}
               </span>
             </button>

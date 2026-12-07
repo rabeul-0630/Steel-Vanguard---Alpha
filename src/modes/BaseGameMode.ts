@@ -123,6 +123,11 @@ export interface BotObjectiveResult {
   readonly zoneId: DominationZoneId | null;
 }
 
+export interface BotStructureTargetResult {
+  readonly distance: number;
+  readonly kind: 'turret' | 'base';
+}
+
 /**
  * [Phase 77-2 Requirement 2] Mode-injected Strategy interface for `TdmBot`.
  * Eliminates mode string branching inside `TdmBot` hot paths.
@@ -137,6 +142,22 @@ export interface BotObjectiveStrategy {
     allBots: readonly Enemy[],
     outTargetPos: THREE.Vector3
   ): BotObjectiveResult;
+
+  /** Optional Assault-only hook: resolves active hostile Defense Turret or Command Base target. */
+  resolveStructureCombatTarget?(
+    botTeam: TeamId,
+    botX: number,
+    botZ: number,
+    maxRange: number,
+    outTargetPos: THREE.Vector3
+  ): BotStructureTargetResult | null;
+
+  /** Optional Assault-only hook: steers movement cleanly around Power Plant cores (+1.6m margin). */
+  applyModeAvoidance?(
+    botX: number,
+    botZ: number,
+    moveDir: THREE.Vector3
+  ): void;
 }
 
 /**

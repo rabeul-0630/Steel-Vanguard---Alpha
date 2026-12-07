@@ -66,9 +66,15 @@ export class DeathRespawnOverlay {
   private impactHideTimer: number | null = null;
   private fadeOutHideTimer: number | null = null;
   private lastState: DeathOverlaySyncState | null = null;
+  private readonly onWindowResizeBound: () => void;
 
   constructor(callbacks: DeathRespawnOverlayCallbacks) {
     this.callbacks = callbacks;
+    this.onWindowResizeBound = () => {
+      if (this.wasActive) {
+        this.syncSafeBottomOffset();
+      }
+    };
 
     // Root fixed overlay below SWAP_MENU (z-30) and strictly pointer-events: none
     this.rootEl = document.createElement('div');
@@ -165,6 +171,8 @@ export class DeathRespawnOverlay {
     this.stripWrapEl.style.borderBottom = '1px solid var(--sv-hairline)';
     this.stripWrapEl.style.borderLeft = '2px solid var(--sv-critical)';
     this.stripWrapEl.style.borderRight = '2px solid var(--sv-accent)';
+    this.stripWrapEl.style.boxShadow =
+      '0 -2px 10px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.44)';
     this.stripWrapEl.style.pointerEvents = 'none';
     this.stripWrapEl.style.opacity = '0';
     this.stripWrapEl.style.transform = 'translate(-50%, 8px)';
@@ -352,6 +360,7 @@ export class DeathRespawnOverlay {
     this.rootEl.appendChild(this.stripWrapEl);
 
     document.body.appendChild(this.rootEl);
+    window.addEventListener('resize', this.onWindowResizeBound);
   }
 
   public sync(state: DeathOverlaySyncState): void {
@@ -370,10 +379,12 @@ export class DeathRespawnOverlay {
       }
 
       this.updateStripContent(state);
+      this.syncSafeBottomOffset();
       this.applyStripVisibility(state.isSwapMenuOpen, true);
 
       window.requestAnimationFrame(() => {
         if (!this.wasActive) return;
+        this.syncSafeBottomOffset();
         this.backdropEl.style.opacity = '1';
       });
       return;
@@ -452,10 +463,35 @@ export class DeathRespawnOverlay {
   }
 
   public dispose(): void {
+    window.removeEventListener('resize', this.onWindowResizeBound);
     this.resetImmediate();
     if (this.rootEl.parentNode) {
       this.rootEl.parentNode.removeChild(this.rootEl);
     }
+  }
+
+  /**
+   * Computes a guaranteed >=24px vertical gap above the live bottom combat HUD
+   * across all desktop/laptop resolutions and browser zoom levels.
+   */
+  private syncSafeBottomOffset(): void {
+    const bottomHudEl = document.querySelector<HTMLElement>(
+      '[data-sv-bottom-hud="true"]'
+    );
+    if (bottomHudEl) {
+      const rect = bottomHudEl.getBoundingClientRect();
+      if (rect.height > 0) {
+        const occupiedFromBottom = Math.max(0, window.innerHeight - rect.top);
+        const safeBottomPx = Math.ceil(occupiedFromBottom + 24);
+        document.documentElement.style.setProperty(
+          '--sv-death-strip-bottom',
+          `${safeBottomPx}px`
+        );
+        this.stripWrapEl.style.bottom = `${safeBottomPx}px`;
+        return;
+      }
+    }
+    this.stripWrapEl.style.bottom = 'var(--sv-death-strip-bottom)';
   }
 
   private showImpactTitle(
@@ -575,11 +611,14 @@ export class DeathRespawnOverlay {
       return;
     }
 
+    this.syncSafeBottomOffset();
+
     if (animateIn) {
       this.stripWrapEl.style.opacity = '0';
       this.stripWrapEl.style.transform = 'translate(-50%, 10px)';
       window.requestAnimationFrame(() => {
         if (!this.wasActive || this.lastState?.isSwapMenuOpen) return;
+        this.syncSafeBottomOffset();
         this.stripWrapEl.style.opacity = '1';
         this.stripWrapEl.style.transform = 'translate(-50%, 0px)';
         this.setButtonsInteractive(true);

@@ -43,8 +43,8 @@ export interface RoboticRepairArmRig {
 export interface RepairStationEntity {
   readonly id: number;
   readonly clockLabel: string;
-  readonly x: number;
-  readonly z: number;
+  x: number;
+  z: number;
   readonly position: THREE.Vector3;
   readonly rootGroup: THREE.Group;
   readonly basePadGroup: THREE.Group;
@@ -701,6 +701,36 @@ export class RepairStationManager {
       st.cooldownTimer = 0;
       st.deployBlend = 1.0;
       this.applyStationVisualStatus(st, true);
+    }
+  }
+
+  /**
+   * Offsets the center-lane repair pads laterally (±8.5m perpendicular to the Command Base
+   * forward axis) exclusively for Domination: Assault so 2x3 launching squads never snag on them.
+   */
+  public applyAssaultLaunchCorridorOffset(lateralOffset = 8.5): void {
+    const sq = Math.SQRT1_2;
+    const baseCoords = getRepairStationCoordinates(this.mapSize);
+    for (let i = 0; i < this.stations.length; i++) {
+      const st = this.stations[i];
+      const base = baseCoords[i];
+      if (!base) continue;
+
+      let nx = base.x;
+      let nz = base.z;
+      if (st.clockLabel === 'CORP_MID') {
+        // Corporate forward is (+sq, -sq); lateral right perpendicular is (+sq, +sq)
+        nx = base.x + sq * lateralOffset;
+        nz = base.z + sq * lateralOffset;
+      } else if (st.clockLabel === 'MERC_MID') {
+        // Mercenary forward is (-sq, +sq); symmetrical lateral perpendicular is (-sq, -sq)
+        nx = base.x - sq * lateralOffset;
+        nz = base.z - sq * lateralOffset;
+      }
+      st.x = nx;
+      st.z = nz;
+      st.position.set(nx, 0, nz);
+      st.rootGroup.position.set(nx, 0, nz);
     }
   }
 

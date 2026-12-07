@@ -570,6 +570,17 @@ export class GameEngine {
     this.emitTelemetry();
   }
 
+  /**
+   * Smoothly turns the central 3D showcase Mech toward the active Hangar / Field Armory tab
+   * (`frame`/`camo`: 0°, `leftArm`: +18°, `rightArm`: -18°). Purely visual; zero combat impact.
+   */
+  public setHangarFocusTab(
+    tab: 'frame' | 'leftArm' | 'rightArm' | 'camo'
+  ): void {
+    const yawDeg = tab === 'leftArm' ? 18 : tab === 'rightArm' ? -18 : 0;
+    this.playerMech.setShowcaseFocusAngle(THREE.MathUtils.degToRad(yawDeg));
+  }
+
   public getGameState(): GameState {
     return this.gameState;
   }
@@ -2248,13 +2259,14 @@ export class GameEngine {
         this.particlePool.update(dt);
       }
     } else {
+      const isHangarFocus =
+        this.gameState === 'PRE_MATCH' || this.gameState === 'SWAP_MENU';
       const isShowcase =
         this.gameState === 'TITLE' ||
         this.gameState === 'CATEGORY_SELECT' ||
         this.gameState === 'MODE_SELECT' ||
-        this.gameState === 'PRE_MATCH' ||
-        this.gameState === 'SWAP_MENU';
-      this.playerMech.updateShowcaseIdle(dt, isShowcase);
+        isHangarFocus;
+      this.playerMech.updateShowcaseIdle(dt, isShowcase, isHangarFocus);
       if (this.gameState === 'SWAP_MENU' || this.gameState === 'PRE_MATCH') {
         this.particlePool.update(dt);
       }

@@ -1,13 +1,14 @@
 /**
  * @file LoadoutHoverInspector.ts
- * @description Shared 3D Model Preview & Spec Diff Bar Hover Inspector for Hangar & Field Armory ([B]).
+ * @description Docked Right-Panel 3D Model Preview & Spec Comparison Inspector for Hangar & Field Armory ([B]).
  *
  * WebGL Resource & Context Protection:
- * - Maintains strictly ONE shared mini THREE.WebGLRenderer instance (`280 x 150px`), lazily initialized on first hover.
+ * - Maintains strictly ONE shared mini THREE.WebGLRenderer instance, lazily initialized on first render
+ *   and mounted inside the fixed right inspector panel viewport slot (zero floating popups).
  * - Swaps only the inner 3D model group on target change and safely disposes non-shared resources via `disposeObject3D`
  *   (preserving all `userData.shared === true` battle geometries & materials).
- * - Immediately pauses the turntable animation loop when hidden or leaving loadout screens, and fully disposes all GPU
- *   resources (`envMap`, lights, grid, geometries, materials, renderer) when `dispose()` is invoked.
+ * - Immediately pauses the turntable animation loop when leaving Hangar/Field Armory or entering combat,
+ *   and fully disposes all GPU resources (`envMap`, lights, grid, geometries, materials, renderer) on `dispose()`.
  */
 
 import * as THREE from 'three';
@@ -35,35 +36,44 @@ import {
 } from '../entities/models/MechProceduralModels';
 import { ArmPart } from '../entities/ArmPart';
 
-export type InspectorPlacement = 'right' | 'left' | 'top';
-
-export interface WeaponHoverTarget {
+export interface WeaponInspectorTarget {
   readonly kind: 'weapon';
   readonly side: 'left' | 'right';
   readonly weaponType: WeaponType;
   readonly equippedWeaponType: WeaponType;
   readonly faction: FactionId;
-  readonly anchorRect: DOMRect;
-  readonly placement: InspectorPlacement;
 }
 
-export interface FrameHoverTarget {
+export interface FrameInspectorTarget {
   readonly kind: 'frame';
   readonly frameType: MainFrameType;
   readonly equippedFrameType: MainFrameType;
   readonly faction: FactionId;
   readonly camoId: CamoId;
-  readonly anchorRect: DOMRect;
-  readonly placement: InspectorPlacement;
 }
 
-export type LoadoutHoverTarget = WeaponHoverTarget | FrameHoverTarget;
+export interface CamoInspectorTarget {
+  readonly kind: 'camo';
+  readonly camoId: CamoId;
+  readonly equippedCamoId: CamoId;
+  readonly frameType: MainFrameType;
+  readonly leftWeaponType: WeaponType;
+  readonly rightWeaponType: WeaponType;
+  readonly faction: FactionId;
+}
+
+export type LoadoutInspectorTarget =
+  | WeaponInspectorTarget
+  | FrameInspectorTarget
+  | CamoInspectorTarget;
 
 export interface WeaponCardSummaryMetrics {
-  /** Normalized sustained firepower score (0..100) for compact card summary bar */
+  /** Normalized sustained firepower score (0..100) for compact card summary */
   readonly firepowerPct: number;
   /** Normalized reload agility score (0..100, shorter reload = higher bar) */
   readonly reloadSpeedPct: number;
+  /** Live sustained DPS (`fireRate * damage`) */
+  readonly dps: number;
   /** Live damage per shot */
   readonly damage: number;
   /** Live reload duration in seconds */
@@ -74,10 +84,18 @@ export interface WeaponCardSummaryMetrics {
   readonly ammoTagKey: string;
 }
 
+export interface WeaponDpsDelta {
+  readonly candidateDps: number;
+  readonly equippedDps: number;
+  readonly delta: number;
+  readonly state: 'same' | 'gain' | 'loss';
+  readonly formattedDelta: string;
+}
+
 interface SpecRowData {
   readonly labelKey: string;
   readonly codeLabel: string;
-  /** Normalized 0..100 performance score for hovered part */
+  /** Normalized 0..100 performance score for target part */
   readonly hoveredPct: number;
   /** Normalized 0..100 performance score for currently equipped part */
   readonly equippedPct: number;
@@ -105,13 +123,8 @@ interface FrameBounds {
   readonly maxWeightTier: number;
 }
 
-const VIEWPORT_WIDTH = 280;
-const VIEWPORT_HEIGHT = 150;
-const POPUP_WIDTH = 310;
-const VIEWPORT_MARGIN = 12;
-const ANCHOR_GAP = 12;
-const SHOW_DEBOUNCE_MS = 60;
-const HIDE_FADE_MS = 120;
+const DEFAULT_VIEWPORT_WIDTH = 266;
+const DEFAULT_VIEWPORT_HEIGHT = 148;
 const TURNTABLE_RAD_PER_SEC = 0.6;
 
 // Reusable scratch math objects (zero per-frame GC allocations)
@@ -143,7 +156,10 @@ function detectSoftwareWebGL(): boolean {
 }
 
 function getWeaponRangeMeters(spec: WeaponDataSpec): number {
-  if (spec.projectile.isHitscanBeam && typeof spec.projectile.maxRange === 'number') {
+  if (
+    spec.projectile.isHitscanBeam &&
+    typeof spec.projectile.maxRange === 'number'
+  ) {
     return spec.projectile.maxRange;
   }
   return spec.projectile.speed * spec.projectile.maxLifetime;
@@ -227,7 +243,7 @@ function formatNum(value: number, decimals = 0): string {
 }
 
 /**
- * Computes compact, live-synced summary metrics for streamlined weapon list cards
+ * Computes compact, live-synced summary metrics for 2-line weapon list cards
  * in Hangar and Field Armory ([B]). Reads directly from `WEAPONS_CONFIG`.
  */
 export function computeWeaponCardSummary(
@@ -235,19 +251,50 @@ export function computeWeaponCardSummary(
 ): WeaponCardSummaryMetrics {
   const spec = WEAPONS_CONFIG[weaponType];
   const bounds = getWeaponBounds();
-  // Blend burst damage & sustained DPS so both high-alpha cannons and rapid gatlings read accurately
+  const dps = getWeaponDps(spec);
   const burstRatio = spec.projectile.damage / bounds.maxDamage;
-  const dpsRatio = getWeaponDps(spec) / bounds.maxDps;
+  const dpsRatio = dps / bounds.maxDps;
   const firepowerPct = clampPct((burstRatio * 0.48 + dpsRatio * 0.52) * 100);
-  const reloadSpeedPct = clampPct((bounds.minReload / Math.max(0.1, spec.reloadDuration)) * 100);
+  const reloadSpeedPct = clampPct(
+    (bounds.minReload / Math.max(0.1, spec.reloadDuration)) * 100
+  );
 
   return {
     firepowerPct,
     reloadSpeedPct,
+    dps,
     damage: spec.projectile.damage,
     reloadDuration: spec.reloadDuration,
     magazineSize: spec.magazineSize,
     ammoTagKey: getWeaponAmmoTagKey(spec),
+  };
+}
+
+/**
+ * Computes candidate-vs-equipped sustained DPS delta for compact left-panel weapon cards.
+ */
+export function computeWeaponDpsDelta(
+  candidateType: WeaponType,
+  equippedType: WeaponType
+): WeaponDpsDelta {
+  const candidateDps = getWeaponDps(WEAPONS_CONFIG[candidateType]);
+  const equippedDps = getWeaponDps(WEAPONS_CONFIG[equippedType]);
+  const delta = Math.round(candidateDps - equippedDps);
+  if (candidateType === equippedType || delta === 0) {
+    return {
+      candidateDps,
+      equippedDps,
+      delta: 0,
+      state: 'same',
+      formattedDelta: '',
+    };
+  }
+  return {
+    candidateDps,
+    equippedDps,
+    delta,
+    state: delta > 0 ? 'gain' : 'loss',
+    formattedDelta: delta > 0 ? `+${delta}` : `${delta}`,
   };
 }
 
@@ -266,19 +313,15 @@ function buildWeaponSpecRows(
 
   const hDps = getWeaponDps(h);
   const eDps = getWeaponDps(e);
-  const dpsDiff = hDps - eDps;
 
   const hMag = h.magazineSize;
   const eMag = e.magazineSize;
-  const magDiff = hMag - eMag;
 
   const hRange = getWeaponRangeMeters(h);
   const eRange = getWeaponRangeMeters(e);
-  const rangeDiff = hRange - eRange;
 
   const hReload = h.reloadDuration;
   const eReload = e.reloadDuration;
-  // Shorter reload time is better performance
   const reloadDiff = hReload - eReload;
 
   const makeStandardRow = (
@@ -343,7 +386,7 @@ function buildWeaponSpecRows(
       eDps,
       bounds.maxDps,
       '/s',
-      Math.abs(dpsDiff) < 10 ? 0 : 0
+      0
     ),
     makeStandardRow(
       'inspector_stat_magazine',
@@ -429,7 +472,15 @@ function buildFrameSpecRows(
       : 'inspector_weight_tier_3';
 
   return [
-    makeRow('inspector_stat_armor', 'ARMOR / HP', h.maxHp, e.maxHp, bounds.maxHp, '', 0),
+    makeRow(
+      'inspector_stat_armor',
+      'ARMOR / HP',
+      h.maxHp,
+      e.maxHp,
+      bounds.maxHp,
+      '',
+      0
+    ),
     makeRow(
       'inspector_stat_mobility',
       'MOBILITY',
@@ -473,6 +524,55 @@ function buildFrameSpecRows(
   ];
 }
 
+function buildCamoCompositeSpecRows(target: CamoInspectorTarget): SpecRowData[] {
+  const frame = MAIN_FRAMES_CONFIG[target.frameType];
+  const frameBounds = getFrameBounds();
+  const weaponBounds = getWeaponBounds();
+  const leftDps = getWeaponDps(WEAPONS_CONFIG[target.leftWeaponType]);
+  const rightDps = getWeaponDps(WEAPONS_CONFIG[target.rightWeaponType]);
+  const combinedDps = leftDps + rightDps;
+  const maxCombinedDps = Math.max(1, weaponBounds.maxDps * 2);
+
+  return [
+    {
+      labelKey: 'inspector_stat_total_hp',
+      codeLabel: 'TOTAL HP',
+      hoveredPct: clampPct((frame.maxHp / frameBounds.maxHp) * 100),
+      equippedPct: clampPct((frame.maxHp / frameBounds.maxHp) * 100),
+      valueText: `${formatNum(frame.maxHp, 0)}`,
+      diffState: 'same',
+      diffText: '',
+    },
+    {
+      labelKey: 'inspector_stat_mobility',
+      codeLabel: 'MOBILITY',
+      hoveredPct: clampPct((frame.maxSpeed / frameBounds.maxSpeed) * 100),
+      equippedPct: clampPct((frame.maxSpeed / frameBounds.maxSpeed) * 100),
+      valueText: `${formatNum(frame.maxSpeed, 1)}m/s`,
+      diffState: 'same',
+      diffText: '',
+    },
+    {
+      labelKey: 'inspector_stat_thruster',
+      codeLabel: 'THRUSTER',
+      hoveredPct: clampPct((frame.maxThruster / frameBounds.maxThruster) * 100),
+      equippedPct: clampPct((frame.maxThruster / frameBounds.maxThruster) * 100),
+      valueText: `${formatNum(frame.maxThruster, 0)}`,
+      diffState: 'same',
+      diffText: '',
+    },
+    {
+      labelKey: 'inspector_stat_combined_dps',
+      codeLabel: 'L+R DPS',
+      hoveredPct: clampPct((combinedDps / maxCombinedDps) * 100),
+      equippedPct: clampPct((combinedDps / maxCombinedDps) * 100),
+      valueText: `${formatNum(combinedDps, 0)}/s`,
+      diffState: 'same',
+      diffText: '',
+    },
+  ];
+}
+
 function createContactShadowTexture(): THREE.CanvasTexture {
   const size = 128;
   const canvas = document.createElement('canvas');
@@ -503,7 +603,7 @@ export class LoadoutHoverInspector {
   private readonly rootEl: HTMLDivElement;
   private readonly headerTitleEl: HTMLDivElement;
   private readonly headerTagEl: HTMLSpanElement;
-  private readonly headerEquippedBadgeEl: HTMLSpanElement;
+  private readonly headerStatusBadgeEl: HTMLSpanElement;
   private readonly headerSubMetaEl: HTMLDivElement;
   private readonly viewportFrameEl: HTMLDivElement;
   private readonly canvasHostEl: HTMLDivElement;
@@ -530,72 +630,65 @@ export class LoadoutHoverInspector {
   private isContextLost = false;
   private isDisposed = false;
 
-  private isVisible = false;
+  private mountedHostEl: HTMLElement | null = null;
+  private viewportWidth = DEFAULT_VIEWPORT_WIDTH;
+  private viewportHeight = DEFAULT_VIEWPORT_HEIGHT;
+
+  private isActive = false;
   private isLoopRunning = false;
   private rafId: number | null = null;
   private softwareTimerId: number | null = null;
   private lastTickTimeMs = 0;
 
-  private showDebounceTimer: number | null = null;
-  private hideFadeTimer: number | null = null;
-
-  private currentTarget: LoadoutHoverTarget | null = null;
+  private currentTarget: LoadoutInspectorTarget | null = null;
   private currentModelKey = '';
   private currentFaction: FactionId = 'corporate';
 
-  // Bound event listeners for clean removal on dispose()
   private readonly onContextLostBound: (ev: Event) => void;
   private readonly onContextRestoredBound: () => void;
+  private readonly onWindowResizeBound: () => void;
 
   constructor() {
     this.isSoftwareGl = detectSoftwareWebGL();
 
-    // Build root overlay container (`pointer-events: none`, fixed positioning, compositor-only transitions)
+    // Docked fixed-panel root (mounted inside right panel slot — never floating over center 3D mech)
     this.rootEl = document.createElement('div');
-    this.rootEl.className = 'sv-panel sv-panel-deep sv-tabular';
-    this.rootEl.setAttribute('aria-hidden', 'true');
+    this.rootEl.className = 'sv-tabular';
     this.rootEl.style.cssText = [
-      'position: fixed',
-      'left: 0',
-      'top: 0',
-      `width: ${POPUP_WIDTH}px`,
-      'z-index: 60',
-      'pointer-events: none',
-      'visibility: hidden',
-      'opacity: 0',
-      'transform: translate3d(0px, 6px, 0px)',
-      `transition: opacity ${HIDE_FADE_MS}ms ease-out, transform ${HIDE_FADE_MS}ms cubic-bezier(0.16, 1, 0.3, 1)`,
-      'background: var(--sv-bg-deep)',
-      'border: 1px solid var(--sv-hairline)',
-      'box-shadow: 0 14px 36px rgba(0, 0, 0, 0.86)',
-      'padding: 12px',
+      'width: 100%',
+      'height: 100%',
+      'display: flex',
+      'flex-direction: column',
       'color: var(--sv-text-primary)',
       'box-sizing: border-box',
       'user-select: none',
+      'min-height: 0',
     ].join(';');
 
-    // Upper Section: 280 x 150px 3D Preview Viewport Frame
+    // Upper Section: Fixed 3D Preview Viewport Frame (148px height, responsive full width)
     this.viewportFrameEl = document.createElement('div');
     this.viewportFrameEl.style.cssText = [
       'position: relative',
-      `width: ${VIEWPORT_WIDTH}px`,
-      `height: ${VIEWPORT_HEIGHT}px`,
-      'margin: 0 auto 10px auto',
+      'width: 100%',
+      `height: ${DEFAULT_VIEWPORT_HEIGHT}px`,
+      'flex-shrink: 0',
+      'margin-bottom: 10px',
       'background: radial-gradient(circle at 50% 42%, #0c1729 0%, #050a14 100%)',
       'border: 1px solid var(--sv-hairline)',
       'overflow: hidden',
     ].join(';');
 
     this.canvasHostEl = document.createElement('div');
-    this.canvasHostEl.style.cssText = 'width: 100%; height: 100%; position: relative;';
+    this.canvasHostEl.style.cssText =
+      'width: 100%; height: 100%; position: relative;';
     this.viewportFrameEl.appendChild(this.canvasHostEl);
 
-    // Subtle tactical corner brackets on 3D viewport (pure static CSS borders, zero pulsing dots)
-    const corners: readonly [string, string, string, string][] = [
-      ['top: 4px; left: 4px;', 'border-top: 1.5px solid', 'border-left: 1.5px solid', ''],
-      ['top: 4px; right: 4px;', 'border-top: 1.5px solid', 'border-right: 1.5px solid', ''],
-      ['bottom: 4px; left: 4px;', 'border-bottom: 1.5px solid', 'border-left: 1.5px solid', ''],
-      ['bottom: 4px; right: 4px;', 'border-bottom: 1.5px solid', 'border-right: 1.5px solid', ''],
+    // Subtle 1px L-corner brackets on 3D viewport
+    const corners: readonly [string, string, string][] = [
+      ['top: 4px; left: 4px;', 'border-top: 1.5px solid', 'border-left: 1.5px solid'],
+      ['top: 4px; right: 4px;', 'border-top: 1.5px solid', 'border-right: 1.5px solid'],
+      ['bottom: 4px; left: 4px;', 'border-bottom: 1.5px solid', 'border-left: 1.5px solid'],
+      ['bottom: 4px; right: 4px;', 'border-bottom: 1.5px solid', 'border-right: 1.5px solid'],
     ];
     for (let i = 0; i < corners.length; i++) {
       const bracket = document.createElement('span');
@@ -604,7 +697,7 @@ export class LoadoutHoverInspector {
       this.viewportFrameEl.appendChild(bracket);
     }
 
-    // WebGL context-loss fallback banner (hidden unless WebGL context is lost or unavailable)
+    // WebGL context-loss fallback banner
     this.contextFallbackEl = document.createElement('div');
     this.contextFallbackEl.style.cssText = [
       'position: absolute',
@@ -622,41 +715,39 @@ export class LoadoutHoverInspector {
 
     this.rootEl.appendChild(this.viewportFrameEl);
 
-    // Lower Section Header: Title + Equipped Status + Ammo/Role Classification
+    // Header Block: Part Name + Equipped/Preview Status Badge + Ammo/Class Tag
     const headerBlock = document.createElement('div');
     headerBlock.style.cssText =
-      'padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--sv-hairline);';
+      'padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--sv-hairline); flex-shrink: 0;';
 
     const titleRow = document.createElement('div');
     titleRow.style.cssText =
-      'display: flex; align-items: center; justify-content: space-between; gap: 8px;';
+      'display: flex; align-items: center; justify-content: space-between; gap: 6px;';
 
     this.headerTitleEl = document.createElement('div');
     this.headerTitleEl.className = 'font-display';
     this.headerTitleEl.style.cssText =
       'font-size: 14px; font-weight: 800; color: var(--sv-text-primary); letter-spacing: 0.03em; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
 
-    this.headerEquippedBadgeEl = document.createElement('span');
-    this.headerEquippedBadgeEl.className = 'font-mono-tabular';
-    this.headerEquippedBadgeEl.style.cssText = [
-      'display: none',
+    this.headerStatusBadgeEl = document.createElement('span');
+    this.headerStatusBadgeEl.className = 'font-mono-tabular';
+    this.headerStatusBadgeEl.style.cssText = [
+      'display: inline-block',
       'flex-shrink: 0',
-      'font-size: 10px',
-      'font-weight: 700',
+      'font-size: 9.5px',
+      'font-weight: 800',
       'letter-spacing: 0.04em',
       'padding: 2px 6px',
-      'color: var(--sv-accent-text)',
-      'background: var(--sv-accent-soft)',
-      'border: 1px solid var(--sv-accent-border)',
+      'white-space: nowrap',
     ].join(';');
 
     titleRow.appendChild(this.headerTitleEl);
-    titleRow.appendChild(this.headerEquippedBadgeEl);
+    titleRow.appendChild(this.headerStatusBadgeEl);
     headerBlock.appendChild(titleRow);
 
     const metaRow = document.createElement('div');
     metaRow.style.cssText =
-      'display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 4px;';
+      'display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 5px;';
 
     this.headerTagEl = document.createElement('span');
     this.headerTagEl.className = 'font-mono-tabular';
@@ -683,17 +774,17 @@ export class LoadoutHoverInspector {
 
     this.rootEl.appendChild(headerBlock);
 
-    // Comparison context line (shown when comparing against a different equipped part)
+    // Context comparison note
     this.compareNoteEl = document.createElement('div');
     this.compareNoteEl.className = 'font-mono-tabular';
     this.compareNoteEl.style.cssText =
-      'font-size: 10px; color: #94a3b8; margin-bottom: 7px; display: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+      'font-size: 10px; color: #94a3b8; margin-bottom: 8px; display: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0;';
     this.rootEl.appendChild(this.compareNoteEl);
 
-    // 5-Row Spec Graph Container
+    // Spec Graph Rows Container
     this.specRowsContainerEl = document.createElement('div');
     this.specRowsContainerEl.style.cssText =
-      'display: flex; flex-direction: column; gap: 7px;';
+      'display: flex; flex-direction: column; gap: 8px; overflow-y: auto; flex: 1 1 auto; min-height: 0;';
     this.rootEl.appendChild(this.specRowsContainerEl);
 
     this.onContextLostBound = (ev: Event) => {
@@ -707,14 +798,119 @@ export class LoadoutHoverInspector {
     this.onContextRestoredBound = () => {
       this.isContextLost = false;
       this.contextFallbackEl.style.display = 'none';
-      if (this.currentTarget && this.isVisible) {
+      if (this.currentTarget && this.isActive && this.mountedHostEl) {
         this.currentModelKey = '';
         this.rebuildPreviewModel(this.currentTarget);
         this.startLoop();
       }
     };
 
-    document.body.appendChild(this.rootEl);
+    this.onWindowResizeBound = () => {
+      if (this.isActive && this.mountedHostEl) {
+        this.syncViewportSize();
+      }
+    };
+    window.addEventListener('resize', this.onWindowResizeBound);
+  }
+
+  /**
+   * Mounts the docked inspector DOM into the fixed right-panel host slot.
+   */
+  public mount(hostEl: HTMLElement): void {
+    if (this.isDisposed) return;
+    if (this.mountedHostEl !== hostEl) {
+      if (this.rootEl.parentNode) {
+        this.rootEl.parentNode.removeChild(this.rootEl);
+      }
+      hostEl.appendChild(this.rootEl);
+      this.mountedHostEl = hostEl;
+    }
+    this.isActive = true;
+    this.syncViewportSize();
+    if (this.currentTarget) {
+      const webglReady = this.ensureWebGLInitialized();
+      if (webglReady) {
+        this.syncViewportSize();
+        this.rebuildPreviewModel(this.currentTarget);
+        this.renderSingleFrame();
+        this.startLoop();
+      }
+    }
+  }
+
+  /**
+   * Detaches the inspector from its host slot and immediately pauses the 3D loop.
+   */
+  public unmount(hostEl?: HTMLElement): void {
+    if (hostEl && this.mountedHostEl !== hostEl) return;
+    this.pause();
+    if (this.rootEl.parentNode) {
+      this.rootEl.parentNode.removeChild(this.rootEl);
+    }
+    this.mountedHostEl = null;
+  }
+
+  /**
+   * Synchronizes the shared mini WebGLRenderer canvas resolution with the docked viewport frame.
+   */
+  public syncViewportSize(): void {
+    const rect = this.viewportFrameEl.getBoundingClientRect();
+    const nextW = Math.max(180, Math.round(rect.width || DEFAULT_VIEWPORT_WIDTH));
+    const nextH = Math.max(120, Math.round(rect.height || DEFAULT_VIEWPORT_HEIGHT));
+    if (nextW === this.viewportWidth && nextH === this.viewportHeight) return;
+    this.viewportWidth = nextW;
+    this.viewportHeight = nextH;
+
+    if (this.renderer && this.camera) {
+      this.renderer.setSize(nextW, nextH, false);
+      const canvas = this.renderer.domElement;
+      canvas.style.width = `${nextW}px`;
+      canvas.style.height = `${nextH}px`;
+      this.camera.aspect = nextW / nextH;
+      this.camera.updateProjectionMatrix();
+      if (this.currentTarget && this.isActive && !this.isContextLost) {
+        this.currentModelKey = '';
+        this.rebuildPreviewModel(this.currentTarget);
+        this.renderSingleFrame();
+      }
+    }
+  }
+
+  /**
+   * Updates the docked right-panel target immediately (equipped baseline or hovered candidate).
+   */
+  public setTarget(target: LoadoutInspectorTarget): void {
+    if (this.isDisposed) return;
+    this.currentTarget = target;
+    this.applyFactionTheme(target.faction);
+    this.renderSpecPanel(target);
+
+    if (!this.mountedHostEl) return;
+    this.isActive = true;
+
+    const webglReady = this.ensureWebGLInitialized();
+    if (webglReady) {
+      this.syncViewportSize();
+      this.rebuildPreviewModel(target);
+      this.renderSingleFrame();
+      this.startLoop();
+    }
+  }
+
+  /**
+   * Immediately pauses the turntable animation loop when closing Hangar/Armory or entering combat.
+   */
+  public pause(): void {
+    this.isActive = false;
+    this.stopLoop();
+  }
+
+  /**
+   * Re-renders localized text when language toggles while open.
+   */
+  public refreshLocalization(): void {
+    if (this.isDisposed || !this.currentTarget) return;
+    this.renderSpecPanel(this.currentTarget);
   }
 
   /**
@@ -722,10 +918,22 @@ export class LoadoutHoverInspector {
    */
   private ensureWebGLInitialized(): boolean {
     if (this.isDisposed) return false;
-    if (this.isWebGLInitialized) return this.renderer !== null && !this.isContextLost;
+    if (this.isWebGLInitialized) {
+      return this.renderer !== null && !this.isContextLost;
+    }
     this.isWebGLInitialized = true;
 
     try {
+      const rect = this.viewportFrameEl.getBoundingClientRect();
+      this.viewportWidth = Math.max(
+        180,
+        Math.round(rect.width || DEFAULT_VIEWPORT_WIDTH)
+      );
+      this.viewportHeight = Math.max(
+        120,
+        Math.round(rect.height || DEFAULT_VIEWPORT_HEIGHT)
+      );
+
       const renderer = new THREE.WebGLRenderer({
         antialias: !this.isSoftwareGl,
         alpha: false,
@@ -737,12 +945,12 @@ export class LoadoutHoverInspector {
       renderer.setPixelRatio(
         this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2)
       );
-      renderer.setSize(VIEWPORT_WIDTH, VIEWPORT_HEIGHT, false);
+      renderer.setSize(this.viewportWidth, this.viewportHeight, false);
       renderer.shadowMap.enabled = false;
 
       const canvas = renderer.domElement;
-      canvas.style.width = `${VIEWPORT_WIDTH}px`;
-      canvas.style.height = `${VIEWPORT_HEIGHT}px`;
+      canvas.style.width = `${this.viewportWidth}px`;
+      canvas.style.height = `${this.viewportHeight}px`;
       canvas.style.display = 'block';
       canvas.addEventListener('webglcontextlost', this.onContextLostBound, false);
       canvas.addEventListener(
@@ -753,13 +961,11 @@ export class LoadoutHoverInspector {
       this.canvasHostEl.appendChild(canvas);
       this.renderer = renderer;
 
-      // Preview Scene & Atmosphere
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x050a14);
       scene.fog = new THREE.FogExp2(0x050a14, 0.085);
       this.scene = scene;
 
-      // Studio PBR Environment Reflections (`RoomEnvironment` via PMREMGenerator, 1-time creation)
       const pmrem = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
       this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
@@ -767,10 +973,9 @@ export class LoadoutHoverInspector {
       roomEnv.dispose();
       pmrem.dispose();
 
-      // Camera (Isometric 3/4 view, framed dynamically via Box3 per model)
       const camera = new THREE.PerspectiveCamera(
         34,
-        VIEWPORT_WIDTH / VIEWPORT_HEIGHT,
+        this.viewportWidth / this.viewportHeight,
         0.05,
         80
       );
@@ -778,7 +983,7 @@ export class LoadoutHoverInspector {
       camera.lookAt(0, 0.6, 0);
       this.camera = camera;
 
-      // 3-Point Studio Lighting Rig (Warm Key + Cool Hemisphere Fill + Dynamic Faction Rim)
+      // 3-Point Studio Lighting Rig
       const keyLight = new THREE.DirectionalLight(0xfff4e0, 2.25);
       keyLight.position.set(3.8, 5.2, 4.4);
       scene.add(keyLight);
@@ -795,10 +1000,8 @@ export class LoadoutHoverInspector {
       underBounce.position.set(0.8, -2.5, 2.2);
       scene.add(underBounce);
 
-      // Tactical Grid Floor
-      this.rebuildTacticalGrid('corporate');
+      this.rebuildTacticalGrid(this.currentFaction);
 
-      // Soft Radial Contact Shadow Disc for Grounding
       this.contactShadowTex = createContactShadowTexture();
       this.contactShadowGeo = new THREE.PlaneGeometry(2.6, 2.6);
       this.contactShadowGeo.rotateX(-Math.PI / 2);
@@ -818,7 +1021,6 @@ export class LoadoutHoverInspector {
       this.contactShadowMesh.position.y = 0.008;
       scene.add(this.contactShadowMesh);
 
-      // Turntable Pivot Group
       const pivot = new THREE.Group();
       pivot.name = 'LoadoutPreviewTurntable';
       scene.add(pivot);
@@ -857,12 +1059,6 @@ export class LoadoutHoverInspector {
 
   private applyFactionTheme(faction: FactionId): void {
     const isMerc = faction === 'mercenary';
-    const borderCss = isMerc
-      ? 'rgba(251, 191, 36, 0.42)'
-      : 'rgba(56, 189, 248, 0.42)';
-    this.rootEl.style.borderColor = borderCss;
-    this.rootEl.style.boxShadow = '0 14px 36px rgba(0, 0, 0, 0.86)';
-
     const bracketColor = isMerc ? '#fbbf24' : '#38bdf8';
     const brackets = this.viewportFrameEl.querySelectorAll<HTMLSpanElement>(
       '.inspector-corner-bracket'
@@ -884,244 +1080,23 @@ export class LoadoutHoverInspector {
   }
 
   /**
-   * Triggers hover preview with 60ms entry debounce (or instant swap when already open).
-   */
-  public show(target: LoadoutHoverTarget): void {
-    if (this.isDisposed) return;
-
-    if (this.hideFadeTimer !== null) {
-      window.clearTimeout(this.hideFadeTimer);
-      this.hideFadeTimer = null;
-    }
-    if (this.showDebounceTimer !== null) {
-      window.clearTimeout(this.showDebounceTimer);
-      this.showDebounceTimer = null;
-    }
-
-    const executeShow = () => {
-      if (this.isDisposed) return;
-      this.currentTarget = target;
-      this.applyFactionTheme(target.faction);
-      this.renderSpecPanel(target);
-
-      const webglReady = this.ensureWebGLInitialized();
-      if (webglReady) {
-        this.rebuildPreviewModel(target);
-      }
-
-      // Position after DOM content updates so height measurement is exact
-      this.rootEl.style.visibility = 'visible';
-      this.positionPopup(target.anchorRect, target.placement);
-
-      this.isVisible = true;
-      // Trigger compositor fade-in on next frame when transitioning from hidden
-      this.rootEl.style.opacity = '1';
-      this.rootEl.style.transform = 'translate3d(0px, 0px, 0px)';
-
-      if (webglReady) {
-        this.renderSingleFrame();
-        this.startLoop();
-      }
-    };
-
-    // Instant switch when gliding between adjacent loadout cards; 60ms debounce on initial hover
-    if (this.isVisible) {
-      executeShow();
-    } else {
-      this.showDebounceTimer = window.setTimeout(() => {
-        this.showDebounceTimer = null;
-        executeShow();
-      }, SHOW_DEBOUNCE_MS);
-    }
-  }
-
-  /**
-   * Smoothly updates equipped comparison state & camo/faction if the player clicks while hovering.
-   */
-  public syncLiveLoadoutState(state: {
-    leftWeapon: WeaponType;
-    rightWeapon: WeaponType;
-    mainFrame: MainFrameType;
-    camoId: CamoId;
-    faction: FactionId;
-  }): void {
-    if (this.isDisposed || !this.isVisible || !this.currentTarget) return;
-
-    const prev = this.currentTarget;
-    let updated: LoadoutHoverTarget;
-    if (prev.kind === 'weapon') {
-      const nextEquipped =
-        prev.side === 'left' ? state.leftWeapon : state.rightWeapon;
-      if (
-        prev.equippedWeaponType === nextEquipped &&
-        prev.faction === state.faction
-      ) {
-        return;
-      }
-      updated = {
-        ...prev,
-        equippedWeaponType: nextEquipped,
-        faction: state.faction,
-      };
-    } else {
-      if (
-        prev.equippedFrameType === state.mainFrame &&
-        prev.camoId === state.camoId &&
-        prev.faction === state.faction
-      ) {
-        return;
-      }
-      updated = {
-        ...prev,
-        equippedFrameType: state.mainFrame,
-        camoId: state.camoId,
-        faction: state.faction,
-      };
-    }
-
-    this.currentTarget = updated;
-    this.applyFactionTheme(updated.faction);
-    this.renderSpecPanel(updated);
-    if (this.renderer && !this.isContextLost) {
-      this.rebuildPreviewModel(updated);
-      this.renderSingleFrame();
-    }
-  }
-
-  /**
-   * Re-renders localized text if the user switches language while open.
-   */
-  public refreshLocalization(): void {
-    if (this.isDisposed || !this.isVisible || !this.currentTarget) return;
-    this.renderSpecPanel(this.currentTarget);
-  }
-
-  /**
-   * Smooth 120ms fadeout on mouseleave; pauses the 3D loop once hidden.
-   */
-  public hide(): void {
-    if (this.isDisposed) return;
-
-    if (this.showDebounceTimer !== null) {
-      window.clearTimeout(this.showDebounceTimer);
-      this.showDebounceTimer = null;
-    }
-
-    if (!this.isVisible) return;
-
-    this.rootEl.style.opacity = '0';
-    this.rootEl.style.transform = 'translate3d(0px, 6px, 0px)';
-
-    if (this.hideFadeTimer !== null) {
-      window.clearTimeout(this.hideFadeTimer);
-    }
-    this.hideFadeTimer = window.setTimeout(() => {
-      this.hideFadeTimer = null;
-      this.isVisible = false;
-      this.currentTarget = null;
-      this.rootEl.style.visibility = 'hidden';
-      this.stopLoop();
-    }, HIDE_FADE_MS);
-  }
-
-  /**
-   * Immediately hides popup and halts the 3D render loop (used on tab switches or entering combat).
-   */
-  public hideImmediate(): void {
-    if (this.isDisposed) return;
-    if (this.showDebounceTimer !== null) {
-      window.clearTimeout(this.showDebounceTimer);
-      this.showDebounceTimer = null;
-    }
-    if (this.hideFadeTimer !== null) {
-      window.clearTimeout(this.hideFadeTimer);
-      this.hideFadeTimer = null;
-    }
-    this.isVisible = false;
-    this.currentTarget = null;
-    this.rootEl.style.opacity = '0';
-    this.rootEl.style.transform = 'translate3d(0px, 6px, 0px)';
-    this.rootEl.style.visibility = 'hidden';
-    this.stopLoop();
-  }
-
-  /**
-   * Smart viewport-clamped placement around hovered cards so the central 3D mech stays unobstructed.
-   */
-  private positionPopup(anchorRect: DOMRect, placement: InspectorPlacement): void {
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const popupW = this.rootEl.offsetWidth || POPUP_WIDTH;
-    const popupH = this.rootEl.offsetHeight || 390;
-
-    let left = 0;
-    let top = 0;
-
-    if (placement === 'right') {
-      // Left weapon list -> place to the right of the hovered card
-      left = anchorRect.right + ANCHOR_GAP;
-      if (left + popupW > vw - VIEWPORT_MARGIN) {
-        left = anchorRect.left - popupW - ANCHOR_GAP;
-      }
-      top = anchorRect.top + anchorRect.height * 0.5 - popupH * 0.5;
-    } else if (placement === 'left') {
-      // Right weapon list -> place to the left of the hovered card
-      left = anchorRect.left - popupW - ANCHOR_GAP;
-      if (left < VIEWPORT_MARGIN) {
-        left = anchorRect.right + ANCHOR_GAP;
-      }
-      top = anchorRect.top + anchorRect.height * 0.5 - popupH * 0.5;
-    } else {
-      // Main Frame card -> place above the card, centered horizontally, fallback to side if cramped
-      left = anchorRect.left + anchorRect.width * 0.5 - popupW * 0.5;
-      top = anchorRect.top - popupH - ANCHOR_GAP;
-      if (top < VIEWPORT_MARGIN) {
-        // Fallback to right or left open space if viewport height is short
-        const spaceRight = vw - anchorRect.right;
-        const spaceLeft = anchorRect.left;
-        if (spaceRight >= popupW + ANCHOR_GAP + VIEWPORT_MARGIN) {
-          left = anchorRect.right + ANCHOR_GAP;
-          top = anchorRect.bottom - popupH;
-        } else if (spaceLeft >= popupW + ANCHOR_GAP + VIEWPORT_MARGIN) {
-          left = anchorRect.left - popupW - ANCHOR_GAP;
-          top = anchorRect.bottom - popupH;
-        } else {
-          top = VIEWPORT_MARGIN;
-        }
-      }
-    }
-
-    // Strict viewport boundary clamp
-    const clampedLeft = Math.max(
-      VIEWPORT_MARGIN,
-      Math.min(left, vw - popupW - VIEWPORT_MARGIN)
-    );
-    const clampedTop = Math.max(
-      VIEWPORT_MARGIN,
-      Math.min(top, vh - popupH - VIEWPORT_MARGIN)
-    );
-
-    this.rootEl.style.left = `${Math.round(clampedLeft)}px`;
-    this.rootEl.style.top = `${Math.round(clampedTop)}px`;
-  }
-
-  /**
    * Swaps ONLY the inner 3D model group inside the shared scene & auto-frames camera via Box3.
    */
-  private rebuildPreviewModel(target: LoadoutHoverTarget): void {
+  private rebuildPreviewModel(target: LoadoutInspectorTarget): void {
     if (!this.scene || !this.camera || !this.turntablePivot) return;
 
     const nextKey =
       target.kind === 'weapon'
         ? `weapon:${target.weaponType}:${target.side}`
-        : `frame:${target.frameType}:${target.faction}:${target.camoId}`;
+        : target.kind === 'frame'
+        ? `frame:${target.frameType}:${target.faction}:${target.camoId}`
+        : `camo:${target.frameType}:${target.leftWeaponType}:${target.rightWeaponType}:${target.faction}:${target.camoId}`;
 
     if (nextKey === this.currentModelKey && this.activeModelGroup) {
       return;
     }
     this.currentModelKey = nextKey;
 
-    // Safely detach and dispose ONLY non-shared geometries/materials of the previous preview group
     if (this.activeModelGroup) {
       this.turntablePivot.remove(this.activeModelGroup);
       disposeObject3D(this.activeModelGroup);
@@ -1153,17 +1128,46 @@ export class LoadoutHoverInspector {
       );
       wrapper.add(legsRig.group);
 
+      const coreY = frameSpec.legHeight + frameSpec.coreHeight * 0.38;
       const coreRes = buildMainFrameCore(frameSpec, camo, target.faction);
       coreRes.group.scale.setScalar(frameSpec.coreScale);
-      coreRes.group.position.set(
-        0,
-        frameSpec.legHeight + frameSpec.coreHeight * 0.38,
-        0
-      );
+      coreRes.group.position.set(0, coreY, 0);
       wrapper.add(coreRes.group);
+
+      // In [도색] tab, assemble full-body mech including currently equipped LMB & RMB arms
+      if (target.kind === 'camo') {
+        const leftWeaponRes = buildProceduralWeapon(
+          target.leftWeaponType,
+          ARM_CONFIGS.left
+        );
+        const leftMulZ = ArmPart.getWeaponLengthMultiplierZ(
+          target.leftWeaponType
+        );
+        leftWeaponRes.group.scale.set(1.0, 1.0, leftMulZ);
+        leftWeaponRes.group.position.set(
+          frameSpec.leftArmOffset[0],
+          coreY + frameSpec.leftArmOffset[1],
+          frameSpec.leftArmOffset[2]
+        );
+        wrapper.add(leftWeaponRes.group);
+
+        const rightWeaponRes = buildProceduralWeapon(
+          target.rightWeaponType,
+          ARM_CONFIGS.right
+        );
+        const rightMulZ = ArmPart.getWeaponLengthMultiplierZ(
+          target.rightWeaponType
+        );
+        rightWeaponRes.group.scale.set(1.0, 1.0, rightMulZ);
+        rightWeaponRes.group.position.set(
+          frameSpec.rightArmOffset[0],
+          coreY + frameSpec.rightArmOffset[1],
+          frameSpec.rightArmOffset[2]
+        );
+        wrapper.add(rightWeaponRes.group);
+      }
     }
 
-    // Reset pivot before computing exact Box3
     this.turntablePivot.rotation.set(0, 0, 0);
     this.turntablePivot.add(wrapper);
     wrapper.updateMatrixWorld(true);
@@ -1172,7 +1176,6 @@ export class LoadoutHoverInspector {
     _bbox.getSize(_boxSize);
     _bbox.getCenter(_boxCenter);
 
-    // Center X/Z at origin; seat Main Frame feet on grid (Y=0) and elevate standalone weapon cleanly
     const floorLift = isWeapon ? 0.24 : 0.0;
     wrapper.position.set(
       -_boxCenter.x,
@@ -1185,7 +1188,6 @@ export class LoadoutHoverInspector {
     const horizontalSpan = Math.max(0.25, Math.hypot(_boxSize.x, _boxSize.z));
     const targetY = modelHeight * 0.5 + floorLift;
 
-    // Fit full 360-degree turntable silhouette cleanly inside 280x150 viewport without clipping
     const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
     const hFovRad =
       2 * Math.atan(Math.tan(vFovRad * 0.5) * this.camera.aspect);
@@ -1195,7 +1197,6 @@ export class LoadoutHoverInspector {
     const framingPadding = isWeapon ? 1.16 : 1.24;
     const camDistance = Math.max(distForHeight, distForWidth) * framingPadding;
 
-    // Isometric 3/4 elevation angle
     const elevationRad = THREE.MathUtils.degToRad(isWeapon ? 16 : 18);
     this.camera.position.set(
       0,
@@ -1204,32 +1205,33 @@ export class LoadoutHoverInspector {
     );
     this.camera.lookAt(0, targetY, 0);
 
-    // Scale contact shadow disc proportionally to model footprint
     if (this.contactShadowMesh) {
       const footprint = Math.max(_boxSize.x, _boxSize.z, 0.9);
-      this.contactShadowMesh.scale.setScalar(footprint * (isWeapon ? 0.52 : 0.62));
+      this.contactShadowMesh.scale.setScalar(
+        footprint * (isWeapon ? 0.52 : 0.62)
+      );
     }
 
-    // Start at a crisp 3/4 diagonal presentation angle
     this.turntablePivot.rotation.y = isWeapon ? Math.PI * 0.28 : Math.PI * 0.16;
     this.activeModelGroup = wrapper;
   }
 
   /**
-   * Renders the lower spec panel: header, ammo/class tag, equipped status, and 5 diff comparison bars.
+   * Renders the lower spec panel: header, equipped/preview badge, ammo/class tag, and diff bars.
    */
-  private renderSpecPanel(target: LoadoutHoverTarget): void {
-    const isSelf =
+  private renderSpecPanel(target: LoadoutInspectorTarget): void {
+    const isEquipped =
       target.kind === 'weapon'
         ? target.weaponType === target.equippedWeaponType
-        : target.frameType === target.equippedFrameType;
+        : target.kind === 'frame'
+        ? target.frameType === target.equippedFrameType
+        : target.camoId === target.equippedCamoId;
 
     if (target.kind === 'weapon') {
       const spec = WEAPONS_CONFIG[target.weaponType];
       this.headerTitleEl.textContent = t(`weapon_name_${target.weaponType}`);
       this.headerTagEl.textContent = t(getWeaponAmmoTagKey(spec));
 
-      // Quiet inline secondary tactical trait (zero meta terms)
       const traits: string[] = [];
       if (spec.projectile.splashRadius) {
         traits.push(
@@ -1249,7 +1251,7 @@ export class LoadoutHoverInspector {
       }
       this.headerSubMetaEl.textContent = traits.join(' · ');
 
-      if (isSelf) {
+      if (isEquipped) {
         this.compareNoteEl.style.display = 'none';
       } else {
         this.compareNoteEl.textContent = `${t('inspector_compare_prefix')} ${t(
@@ -1257,7 +1259,7 @@ export class LoadoutHoverInspector {
         )}`;
         this.compareNoteEl.style.display = 'block';
       }
-    } else {
+    } else if (target.kind === 'frame') {
       const spec = MAIN_FRAMES_CONFIG[target.frameType];
       const camo = CAMO_PALETTES[target.camoId];
       this.headerTitleEl.textContent = t(`frame_${target.frameType}_full`);
@@ -1268,7 +1270,7 @@ export class LoadoutHoverInspector {
           : t('faction_corporate_short')
       } · ${t(`camo_${camo.id}`)}`;
 
-      if (isSelf) {
+      if (isEquipped) {
         this.compareNoteEl.style.display = 'none';
       } else {
         this.compareNoteEl.textContent = `${t('inspector_compare_prefix')} ${t(
@@ -1276,19 +1278,37 @@ export class LoadoutHoverInspector {
         )}`;
         this.compareNoteEl.style.display = 'block';
       }
+    } else {
+      const frameSpec = MAIN_FRAMES_CONFIG[target.frameType];
+      const camo = CAMO_PALETTES[target.camoId];
+      this.headerTitleEl.textContent = t(`camo_${camo.id}`);
+      this.headerTagEl.textContent = t('inspector_camo_tag');
+      this.headerSubMetaEl.textContent = `${frameSpec.codeName} · ${t(
+        `weapon_short_${target.leftWeaponType}`
+      )} / ${t(`weapon_short_${target.rightWeaponType}`)}`;
+      this.compareNoteEl.textContent = t('inspector_camo_summary_note');
+      this.compareNoteEl.style.display = 'block';
     }
 
-    if (isSelf) {
-      this.headerEquippedBadgeEl.textContent = t('inspector_equipped_badge');
-      this.headerEquippedBadgeEl.style.display = 'inline-block';
+    // Status badge: always clearly distinguishes [현재 장착 중] vs [교체 미리보기]
+    if (isEquipped) {
+      this.headerStatusBadgeEl.textContent = t('inspector_equipped_badge');
+      this.headerStatusBadgeEl.style.color = 'var(--sv-accent-text)';
+      this.headerStatusBadgeEl.style.background = 'var(--sv-accent-soft)';
+      this.headerStatusBadgeEl.style.border = '1px solid var(--sv-accent-border)';
     } else {
-      this.headerEquippedBadgeEl.style.display = 'none';
+      this.headerStatusBadgeEl.textContent = t('inspector_preview_badge');
+      this.headerStatusBadgeEl.style.color = '#fde68a';
+      this.headerStatusBadgeEl.style.background = 'rgba(245, 158, 11, 0.16)';
+      this.headerStatusBadgeEl.style.border = '1px solid rgba(251, 191, 36, 0.55)';
     }
 
     const rows =
       target.kind === 'weapon'
         ? buildWeaponSpecRows(target.weaponType, target.equippedWeaponType)
-        : buildFrameSpecRows(target.frameType, target.equippedFrameType);
+        : target.kind === 'frame'
+        ? buildFrameSpecRows(target.frameType, target.equippedFrameType)
+        : buildCamoCompositeSpecRows(target);
 
     this.specRowsContainerEl.innerHTML = '';
 
@@ -1297,7 +1317,6 @@ export class LoadoutHoverInspector {
       const rowEl = document.createElement('div');
       rowEl.style.cssText = 'display: flex; flex-direction: column; gap: 3px;';
 
-      // Top line: Korean Label + Metric Code | Actual Value + Diff Arrow/Delta
       const topLine = document.createElement('div');
       topLine.style.cssText =
         'display: flex; align-items: baseline; justify-content: space-between; gap: 6px;';
@@ -1345,12 +1364,10 @@ export class LoadoutHoverInspector {
       topLine.appendChild(valWrap);
       rowEl.appendChild(topLine);
 
-      // Single-bar split diff visualization track (8px dense tactical segments)
       const trackEl = document.createElement('div');
       trackEl.className = 'sv-bar-track sv-bar-segmented';
       trackEl.style.cssText = 'width: 100%; height: 8px;';
 
-      // Subtle 25% / 50% / 75% tactical scale ticks
       for (let tick = 1; tick <= 3; tick++) {
         const tickEl = document.createElement('span');
         tickEl.style.cssText = `position: absolute; top: 0; bottom: 0; left: ${
@@ -1359,15 +1376,13 @@ export class LoadoutHoverInspector {
         trackEl.appendChild(tickEl);
       }
 
-      if (isSelf || row.diffState === 'same') {
-        // Default faction accent bar for currently equipped part or identical stat
+      if (isEquipped || row.diffState === 'same') {
         const fillEl = document.createElement('div');
         fillEl.style.cssText = `position: absolute; top: 0; bottom: 0; left: 0; width: ${row.hoveredPct.toFixed(
           2
         )}%; background: linear-gradient(90deg, var(--sv-accent) 0%, var(--sv-accent-sub) 100%); z-index: 1;`;
         trackEl.appendChild(fillEl);
       } else if (row.diffState === 'gain') {
-        // Common base up to equippedPct + emerald gain highlight segment up to hoveredPct
         const basePct = Math.min(row.equippedPct, row.hoveredPct);
         const deltaPct = Math.max(1.5, row.hoveredPct - basePct);
 
@@ -1385,7 +1400,6 @@ export class LoadoutHoverInspector {
         )}%; background: var(--sv-ok); z-index: 2;`;
         trackEl.appendChild(gainEl);
       } else {
-        // Kept portion up to hoveredPct in faction accent + red loss segment from hoveredPct to equippedPct
         const keptPct = Math.min(row.hoveredPct, row.equippedPct);
         const lossPct = Math.max(1.5, row.equippedPct - keptPct);
 
@@ -1417,7 +1431,14 @@ export class LoadoutHoverInspector {
   }
 
   private startLoop(): void {
-    if (this.isLoopRunning || this.isDisposed || this.isContextLost) return;
+    if (
+      this.isLoopRunning ||
+      this.isDisposed ||
+      this.isContextLost ||
+      !this.isActive
+    ) {
+      return;
+    }
     this.isLoopRunning = true;
     this.lastTickTimeMs = performance.now();
     this.scheduleNextTick();
@@ -1436,7 +1457,12 @@ export class LoadoutHoverInspector {
   }
 
   private scheduleNextTick(): void {
-    if (!this.isLoopRunning || this.isDisposed || !this.isVisible || this.isContextLost) {
+    if (
+      !this.isLoopRunning ||
+      this.isDisposed ||
+      !this.isActive ||
+      this.isContextLost
+    ) {
       this.isLoopRunning = false;
       return;
     }
@@ -1449,11 +1475,13 @@ export class LoadoutHoverInspector {
           : null;
       gl.flush();
       const poll = () => {
-        if (!this.isLoopRunning || this.isDisposed || !this.isVisible) {
+        if (!this.isLoopRunning || this.isDisposed || !this.isActive) {
           if (sync) gl.deleteSync(sync);
           return;
         }
-        const status = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
+        const status = sync
+          ? gl.getSyncParameter(sync, gl.SYNC_STATUS)
+          : gl.SIGNALED;
         if (status === gl.UNSIGNALED) {
           this.softwareTimerId = window.setTimeout(poll, 5);
         } else {
@@ -1474,7 +1502,12 @@ export class LoadoutHoverInspector {
   }
 
   private tick(): void {
-    if (!this.isLoopRunning || this.isDisposed || !this.isVisible || this.isContextLost) {
+    if (
+      !this.isLoopRunning ||
+      this.isDisposed ||
+      !this.isActive ||
+      this.isContextLost
+    ) {
       this.isLoopRunning = false;
       return;
     }
@@ -1492,12 +1525,13 @@ export class LoadoutHoverInspector {
   }
 
   /**
-   * Completely disposes all GPU buffers, textures, environment map, WebGLRenderer, timers, and DOM node.
+   * Completely disposes all GPU buffers, textures, environment map, WebGLRenderer, listeners, and DOM node.
    */
   public dispose(): void {
     if (this.isDisposed) return;
     this.isDisposed = true;
-    this.hideImmediate();
+    this.pause();
+    window.removeEventListener('resize', this.onWindowResizeBound);
 
     if (this.activeModelGroup && this.turntablePivot) {
       this.turntablePivot.remove(this.activeModelGroup);
@@ -1542,7 +1576,11 @@ export class LoadoutHoverInspector {
 
     if (this.renderer) {
       const canvas = this.renderer.domElement;
-      canvas.removeEventListener('webglcontextlost', this.onContextLostBound, false);
+      canvas.removeEventListener(
+        'webglcontextlost',
+        this.onContextLostBound,
+        false
+      );
       canvas.removeEventListener(
         'webglcontextrestored',
         this.onContextRestoredBound,
@@ -1556,6 +1594,7 @@ export class LoadoutHoverInspector {
     this.camera = null;
     this.turntablePivot = null;
     this.rimLight = null;
+    this.mountedHostEl = null;
     this.rootEl.remove();
   }
 }

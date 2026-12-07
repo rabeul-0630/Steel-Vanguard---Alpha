@@ -17,7 +17,7 @@
 import * as THREE from 'three';
 import { SCENE_CONFIG, TeamId } from '../config/SceneConfig';
 import type { CoreMech } from '../entities/CoreMech';
-import type { Enemy } from '../entities/enemies/Enemy';
+import { TdmBot, type Enemy } from '../entities/enemies/Enemy';
 import type { ParticlePoolManager } from '../entities/effects/ParticlePoolManager';
 import type { IsometricCameraRig } from '../core/IsometricCameraRig';
 import type { ObstacleEntity } from '../world/ObstacleManager';
@@ -38,7 +38,7 @@ const PULSE_LINE_DURATION_SEC = 0.8;
 const CORE_FLASH_DURATION_SEC = 0.65;
 const COCKPIT_SNAP_DURATION_SEC = 0.2;
 
-const PLANT_SCAN_TRIGGER_TIMES: readonly number[] = [1.62, 2.02, 2.42];
+const PLANT_SCAN_TRIGGER_TIMES: readonly number[] = [1.68, 2.12, 2.56];
 
 // Pre-allocated scratch helpers (Zero GC in 60fps loop)
 const _camPos = new THREE.Vector3();
@@ -126,6 +126,8 @@ export class AssaultIntroSequence {
   private lookCurve: THREE.CatmullRomCurve3 | null = null;
   private enemyBasePos = new THREE.Vector3();
   private friendlyBasePos = new THREE.Vector3();
+  private friendlyBaseRef: CommandBase | null = null;
+  private enemyBaseRef: CommandBase | null = null;
 
   private readonly pulseVisuals: TransmissionPulseVisual[] = [];
   private readonly launchUnits: LaunchUnitTrack[] = [];
@@ -170,8 +172,12 @@ export class AssaultIntroSequence {
 
     this.enemyBasePos.copy(params.enemyBase.group.position);
     this.friendlyBasePos.copy(params.friendlyBase.group.position);
+    this.friendlyBaseRef = params.friendlyBase;
+    this.enemyBaseRef = params.enemyBase;
+    params.friendlyBase.setWorldHealthBarVisible(false);
+    params.enemyBase.setWorldHealthBarVisible(false);
 
-    // 1. Arrange both squads abreast on safe launch runways ahead of their Command Bases
+    // 1. Arrange both squads in 2x3 formation on safe launch runways ahead of their Command Bases
     this.arrangeSquadsForBoosterLaunch(params);
 
     // 2. Construct continuous 3-phase CatmullRomCurve3 camera rail (position + lookAt)
@@ -236,9 +242,11 @@ export class AssaultIntroSequence {
       this.onDeploySlot0TurretsCb?.();
     }
 
-    // 3. Phase 3 (3.8s ~ 4.5s): Synchronized Squadron 6.5m Booster Slide Launch
+    // 3. Maintain unified forward alignment (0.0s ~ 3.8s) and execute 6.5m booster launch (3.8s ~ 4.5s)
     if (this.elapsed >= SQUAD_LAUNCH_START_SEC) {
       this.updateSquadBoosterLaunch(safeDt, particlePool, onCameraShake);
+    } else {
+      this.enforceSquadStagingAlignment();
     }
 
     // 4. Camera Control (Skipped during SWAP_MENU so Hangar Mech preview zoom works cleanly)
@@ -277,6 +285,10 @@ export class AssaultIntroSequence {
     this.targetLockVisible = false;
     this.launchUnits.length = 0;
     this.onDeploySlot0TurretsCb = null;
+    this.friendlyBaseRef?.setWorldHealthBarVisible(true);
+    this.enemyBaseRef?.setWorldHealthBarVisible(true);
+    this.friendlyBaseRef = null;
+    this.enemyBaseRef = null;
     if (cameraRig) {
       cameraRig.clearCinematicOverride();
       cameraRig.setZoomFrustum(SCENE_CONFIG.camera.frustumSize, false);
@@ -298,13 +310,16 @@ export class AssaultIntroSequence {
         ? 2
         : 3;
 
+    // Single `remainingSec` source of truth synced 1:1 with top-right T-remaining timer:
+    // 1.5s..2.5s (rem 3.0..2.0) -> '3' | 2.5s..3.5s (rem 2.0..1.0) -> '2' | 3.5s..4.5s (rem 1.0..0.0) -> '1'
+    const remainingSec = Math.max(0, ASSAULT_INTRO_DURATION_SEC - this.elapsed);
     let countdownStep: '3' | '2' | '1' | 'ENGAGE' | null = null;
-    if (this.elapsed >= PHASE2_END_SEC) {
-      const p3 = this.elapsed - PHASE2_END_SEC; // 0.0 .. 1.5
-      if (p3 < 0.5) countdownStep = '3';
-      else if (p3 < 1.0) countdownStep = '2';
-      else if (p3 < 1.48) countdownStep = '1';
-      else countdownStep = 'ENGAGE';
+    if (remainingSec > 2.0 && remainingSec <= 3.0) {
+      countdownStep = '3';
+    } else if (remainingSec > 1.0 && remainingSec <= 2.0) {
+      countdownStep = '2';
+    } else if (remainingSec > 0.0 && remainingSec <= 1.0) {
+      countdownStep = '1';
     }
 
     return {
@@ -318,7 +333,7 @@ export class AssaultIntroSequence {
       targetScreenY: this.targetScreenY,
       targetLockProgress: this.targetLockProgress,
       countdownStep,
-      remainingSec: Math.max(0, ASSAULT_INTRO_DURATION_SEC - this.elapsed),
+      remainingSec,
     };
   }
 
@@ -364,6 +379,42 @@ export class AssaultIntroSequence {
     this.placeTeamLineup('red', redUnits, mercBasePos, -sq, sq, params);
   }
 
+  /**
+   * Aligns both upper core and lower legs strictly to `facingYaw` while keeping `rootGroup.rotation === (0,0,0)`.
+   * Guarantees zero facing drift during staging and 1:1 firing/visual parity immediately upon combat start.
+   */
+  private applyUnitIntroPose(
+    u: { isPlayer: boolean; playerMech?: CoreMech; bot?: Enemy },
+    x: number,
+    z: number,
+    facingYaw: number
+  ): void {
+    if (u.isPlayer && u.playerMech) {
+      u.playerMech.rootGroup.position.set(x, 0, z);
+      u.playerMech.rootGroup.rotation.set(0, 0, 0);
+      u.playerMech.coreGroup.rotation.set(0, facingYaw, 0);
+      const legs = u.playerMech.getLegs();
+      legs.group.rotation.set(0, facingYaw, 0);
+      legs.velocity.set(0, 0, 0);
+      u.playerMech.updateBoundingVolumes();
+    } else if (u.bot) {
+      u.bot.mesh.position.set(x, 0, z);
+      if (u.bot instanceof TdmBot) {
+        u.bot.syncIntroFacingPose(facingYaw);
+      } else {
+        u.bot.mesh.rotation.set(0, 0, 0);
+        u.bot.updateBoundingVolumes();
+      }
+    }
+  }
+
+  private enforceSquadStagingAlignment(): void {
+    for (let i = 0; i < this.launchUnits.length; i++) {
+      const u = this.launchUnits[i];
+      this.applyUnitIntroPose(u, u.startPos.x, u.startPos.z, u.facingYaw);
+    }
+  }
+
   private placeTeamLineup(
     team: TeamId,
     units: Array<{ isPlayer: boolean; playerMech?: CoreMech; bot?: Enemy }>,
@@ -377,17 +428,27 @@ export class AssaultIntroSequence {
     const rightX = -fwdZ;
     const rightZ = fwdX;
     const facingYaw = Math.atan2(fwdX, fwdZ);
-    const baseFwdDist = 18.0; // Cleanly ahead of Slot 0 turret (14.2m) and flanking turrets (9.4m)
-    const spacing = units.length > 6 ? 3.5 : 4.2;
 
-    // Place player in the center of the abreast line for hero framing
+    // 2-row x 3-column formation (scales cleanly up to 2x4 for 7~8 units):
+    // Back row sits at fwd=18.2m (4.0m clear of Slot 0 turret at 14.2m); Front row sits 3.6m ahead at 21.8m.
+    // Lateral spacing >= 4.0m (strictly >= 3.8m) prevents launch congestion & overlaps.
+    const total = units.length;
+    const frontRowCount =
+      total <= 6 ? Math.min(3, total) : Math.ceil(total / 2);
+    const backRowCount = Math.max(0, total - frontRowCount);
+    const lateralSpacing = frontRowCount <= 3 ? 4.4 : 4.0;
+    const rowSpacing = 3.6;
+    const backRowFwd = 18.2;
+    const frontRowFwd = backRowFwd + rowSpacing;
+
+    // Place player in the center slot of the front row for clean hero framing
     const ordered: typeof units = [];
     const playerIdx = units.findIndex((u) => u.isPlayer);
     const botsOnly = units.filter((u) => !u.isPlayer);
-    const centerSlot = Math.floor(units.length / 2);
+    const playerSlot = Math.floor(frontRowCount / 2);
     let bCursor = 0;
-    for (let i = 0; i < units.length; i++) {
-      if (playerIdx >= 0 && i === centerSlot) {
+    for (let i = 0; i < total; i++) {
+      if (playerIdx >= 0 && i === playerSlot) {
         ordered.push(units[playerIdx]);
       } else if (bCursor < botsOnly.length) {
         ordered.push(botsOnly[bCursor++]);
@@ -396,12 +457,14 @@ export class AssaultIntroSequence {
 
     for (let i = 0; i < ordered.length; i++) {
       const u = ordered[i];
-      const lateralOffset = (i - (ordered.length - 1) * 0.5) * spacing;
-      // Subtle chevron V-echelon (center leads by 1.2m)
-      const echelonFwd = baseFwdDist + (1.2 - Math.min(1.2, Math.abs(lateralOffset) * 0.08));
+      const isFrontRow = i < frontRowCount;
+      const colIdx = isFrontRow ? i : i - frontRowCount;
+      const rowCols = isFrontRow ? frontRowCount : backRowCount;
+      const lateralOffset = (colIdx - (rowCols - 1) * 0.5) * lateralSpacing;
+      const rowFwd = isFrontRow ? frontRowFwd : backRowFwd;
 
-      const rawStartX = basePos.x + fwdX * echelonFwd + rightX * lateralOffset;
-      const rawStartZ = basePos.z + fwdZ * echelonFwd + rightZ * lateralOffset;
+      const rawStartX = basePos.x + fwdX * rowFwd + rightX * lateralOffset;
+      const rawStartZ = basePos.z + fwdZ * rowFwd + rightZ * lateralOffset;
 
       const startPos = this.findSafePointNear(
         rawStartX,
@@ -418,17 +481,7 @@ export class AssaultIntroSequence {
         params
       );
 
-      if (u.isPlayer && u.playerMech) {
-        u.playerMech.rootGroup.position.copy(startPos);
-        u.playerMech.coreGroup.rotation.y = facingYaw;
-        u.playerMech.getLegs().group.rotation.set(0, facingYaw, 0);
-        u.playerMech.getLegs().velocity.set(0, 0, 0);
-        u.playerMech.updateBoundingVolumes();
-      } else if (u.bot) {
-        u.bot.mesh.position.copy(startPos);
-        u.bot.mesh.rotation.y = facingYaw;
-        u.bot.updateBoundingVolumes();
-      }
+      this.applyUnitIntroPose(u, startPos.x, startPos.z, facingYaw);
 
       this.launchUnits.push({
         isPlayer: u.isPlayer,
@@ -593,16 +646,7 @@ export class AssaultIntroSequence {
       const curX = THREE.MathUtils.lerp(u.startPos.x, u.endPos.x, easedT);
       const curZ = THREE.MathUtils.lerp(u.startPos.z, u.endPos.z, easedT);
 
-      if (u.isPlayer && u.playerMech) {
-        u.playerMech.rootGroup.position.set(curX, 0, curZ);
-        u.playerMech.coreGroup.rotation.y = u.facingYaw;
-        u.playerMech.getLegs().group.rotation.set(0, u.facingYaw, 0);
-        u.playerMech.updateBoundingVolumes();
-      } else if (u.bot) {
-        u.bot.mesh.position.set(curX, 0, curZ);
-        u.bot.mesh.rotation.y = u.facingYaw;
-        u.bot.updateBoundingVolumes();
-      }
+      this.applyUnitIntroPose(u, curX, curZ, u.facingYaw);
 
       // Continuous thruster flame wakes + ground exhaust smoke puffs during slide
       u.wakeAccum += dt;
@@ -637,16 +681,7 @@ export class AssaultIntroSequence {
   private finalizeLaunchPositions(): void {
     for (let i = 0; i < this.launchUnits.length; i++) {
       const u = this.launchUnits[i];
-      if (u.isPlayer && u.playerMech) {
-        u.playerMech.rootGroup.position.copy(u.endPos);
-        u.playerMech.coreGroup.rotation.y = u.facingYaw;
-        u.playerMech.getLegs().group.rotation.set(0, u.facingYaw, 0);
-        u.playerMech.updateBoundingVolumes();
-      } else if (u.bot) {
-        u.bot.mesh.position.copy(u.endPos);
-        u.bot.mesh.rotation.y = u.facingYaw;
-        u.bot.updateBoundingVolumes();
-      }
+      this.applyUnitIntroPose(u, u.endPos.x, u.endPos.z, u.facingYaw);
     }
   }
 
@@ -667,10 +702,16 @@ export class AssaultIntroSequence {
     const friendlyFwd = enemyFwd.clone().negate();
     const [isoX, isoY, isoZ] = SCENE_CONFIG.camera.isoOffset;
 
-    // Locate Power Plants A, B, C in sweep order
-    const plantA = params.powerPlants[0]?.group.position ?? new THREE.Vector3(-63, 0, -63);
-    const plantB = params.powerPlants[1]?.group.position ?? new THREE.Vector3(0, 0, 0);
-    const plantC = params.powerPlants[2]?.group.position ?? new THREE.Vector3(63, 0, 63);
+    // Locate Power Plants A, B, C explicitly by nodeId so Phase 2 scans actual A -> B -> C cores
+    const nodeA =
+      params.powerPlants.find((p) => p.nodeId === 'A') ?? params.powerPlants[0];
+    const nodeB =
+      params.powerPlants.find((p) => p.nodeId === 'B') ?? params.powerPlants[1];
+    const nodeC =
+      params.powerPlants.find((p) => p.nodeId === 'C') ?? params.powerPlants[2];
+    const plantA = nodeA?.group.position ?? new THREE.Vector3(-63, 0, -63);
+    const plantB = nodeB?.group.position ?? new THREE.Vector3(0, 0, 0);
+    const plantC = nodeC?.group.position ?? new THREE.Vector3(63, 0, 63);
 
     // Player's final post-launch position for seamless combat handoff at t = 4.5s
     const playerTrack = this.launchUnits.find((u) => u.isPlayer);
@@ -694,12 +735,12 @@ export class AssaultIntroSequence {
       enemyPos.z + enemyFwd.z * 20.5 + enemyRight.z * 11.5
     );
 
-    // P2 -> P3 -> P4 (Phase 2: Elevate to Y=26m and sweep over Power Plants A -> B -> C)
-    const scanOffX = 18.0;
-    const scanOffZ = 18.0;
-    const p2 = new THREE.Vector3(plantA.x + scanOffX, 26.0, plantA.z + scanOffZ);
-    const p3 = new THREE.Vector3(plantB.x + scanOffX, 26.5, plantB.z + scanOffZ);
-    const p4 = new THREE.Vector3(plantC.x + scanOffX, 26.0, plantC.z + scanOffZ);
+    // P2 -> P3 -> P4 (Phase 2: Recon sweep directly over Power Plants A -> B -> C cores)
+    const scanOffX = 14.5;
+    const scanOffZ = 14.5;
+    const p2 = new THREE.Vector3(plantA.x + scanOffX, 23.5, plantA.z + scanOffZ);
+    const p3 = new THREE.Vector3(plantB.x + scanOffX, 24.0, plantB.z + scanOffZ);
+    const p4 = new THREE.Vector3(plantC.x + scanOffX, 23.5, plantC.z + scanOffZ);
 
     // P5 -> P6 (Phase 3: Fast dive zoom-in onto Friendly Command Base & Squadron -> exact combat camera)
     const p5 = new THREE.Vector3(
@@ -723,9 +764,9 @@ export class AssaultIntroSequence {
     // Control Points for LookAt Focal Curve
     const l0 = new THREE.Vector3(enemyPos.x, 3.8, enemyPos.z);
     const l1 = new THREE.Vector3(enemyPos.x, 3.6, enemyPos.z);
-    const l2 = new THREE.Vector3(plantA.x, 3.4, plantA.z);
-    const l3 = new THREE.Vector3(plantB.x, 3.4, plantB.z);
-    const l4 = new THREE.Vector3(plantC.x, 3.4, plantC.z);
+    const l2 = new THREE.Vector3(plantA.x, 4.2, plantA.z);
+    const l3 = new THREE.Vector3(plantB.x, 4.2, plantB.z);
+    const l4 = new THREE.Vector3(plantC.x, 4.2, plantC.z);
     const l5 = new THREE.Vector3(
       THREE.MathUtils.lerp(friendlyPos.x, playerLaunchStart.x, 0.55),
       2.2,
@@ -884,18 +925,36 @@ export class AssaultIntroSequence {
     this.sharedFlashRingGeo.rotateX(-Math.PI * 0.5);
 
     const isCorp = params.friendlyFaction === 'corporate';
-    const outerColorHex = isCorp ? 0x38bdf8 : 0xf97316;
-    const innerColorHex = isCorp ? 0xe0f2fe : 0xfef3c7;
+    const outerColorHex = isCorp ? 0x06b6d4 : 0xf59e0b;
+    const innerColorHex = isCorp ? 0x67e8f9 : 0xfde047;
 
+    // Terminate transmission pulse lines accurately at Friendly Command Base central turret (position.y + 5.0m)
     const baseReceiverPos = new THREE.Vector3(
       this.friendlyBasePos.x,
-      6.4,
+      this.friendlyBasePos.y + 5.0,
       this.friendlyBasePos.z
     );
 
-    for (let i = 0; i < params.powerPlants.length; i++) {
-      const plant = params.powerPlants[i];
-      const beaconPos = plant.getTransmissionBeaconWorldPosition(new THREE.Vector3());
+    // Order plants strictly A -> B -> C to match Phase 2 flyover sequence
+    const orderedPlants: PowerPlantNode[] = [];
+    const orderIds: readonly ('A' | 'B' | 'C')[] = ['A', 'B', 'C'];
+    for (let o = 0; o < orderIds.length; o++) {
+      const found = params.powerPlants.find((p) => p.nodeId === orderIds[o]);
+      if (found) orderedPlants.push(found);
+    }
+    if (orderedPlants.length === 0) {
+      for (let i = 0; i < params.powerPlants.length; i++) {
+        orderedPlants.push(params.powerPlants[i]);
+      }
+    }
+
+    for (let i = 0; i < orderedPlants.length; i++) {
+      const plant = orderedPlants[i];
+      const beaconPos = new THREE.Vector3(
+        plant.group.position.x,
+        plant.group.position.y + 4.5,
+        plant.group.position.z
+      );
       const midPos = new THREE.Vector3()
         .addVectors(beaconPos, baseReceiverPos)
         .multiplyScalar(0.5);

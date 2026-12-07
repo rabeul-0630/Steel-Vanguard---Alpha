@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import {
   ASSAULT_FACTION_PALETTES,
+  AssaultFaction,
   NEUTRAL_NODE_COLORS,
   PowerPlantOwner,
   enableShadowsRecursive,
@@ -35,6 +36,10 @@ const CAPTURE_ARC_SEGMENTS = 24;
 // Pre-allocated scratch color targets (Zero GC in update loops)
 const _targetCoreColor = new THREE.Color();
 const _targetBrightColor = new THREE.Color();
+const _targetCaptureColor = new THREE.Color();
+const _targetCaptureBright = new THREE.Color();
+const _contestWhiteColor = new THREE.Color(0xf8fafc);
+const _contestRedColor = new THREE.Color(0xef4444);
 
 export class PowerPlantNode {
   public readonly nodeId: PowerPlantNodeId;
@@ -44,9 +49,12 @@ export class PowerPlantNode {
 
   public owner: PowerPlantOwner;
   public isLocked = false;
+  public isContested = false;
   public captureProgress = 0;
+  public capturingFaction: AssaultFaction | null = null;
 
   private readonly ownedMaterials: THREE.Material[] = [];
+  private readonly ownedGeometries: THREE.BufferGeometry[] = [];
 
   // Instance-specific dynamic materials (isolated per node, cleanly disposed)
   private readonly plasmaCoreMat: THREE.MeshStandardMaterial;
@@ -55,6 +63,8 @@ export class PowerPlantNode {
   private readonly innerRingMat: THREE.MeshBasicMaterial;
   private readonly captureSegActiveMat: THREE.MeshBasicMaterial;
   private readonly captureSegIdleMat: THREE.MeshBasicMaterial;
+  private readonly capturePulseWaveMat: THREE.MeshBasicMaterial;
+  private readonly captureFillGlowMat: THREE.MeshBasicMaterial;
   private readonly lockShieldWallMat: THREE.MeshBasicMaterial;
   private readonly lockShieldRingMat: THREE.MeshBasicMaterial;
 
@@ -66,9 +76,12 @@ export class PowerPlantNode {
   private readonly beaconAnchor = new THREE.Object3D();
   private readonly lockShieldGroup = new THREE.Group();
   private readonly captureSegMeshes: THREE.Mesh[] = [];
+  private readonly capturePulseWaveMesh: THREE.Mesh;
+  private readonly captureFillGlowMesh: THREE.Mesh;
 
   // Smooth runtime animation state
   private elapsedTime = 0;
+  private pulseWavePhase = 0;
   private currentSpinSpeed = 0.65;
   private targetSpinSpeed = 0.65;
   private currentLockFactor = 0;
@@ -106,7 +119,7 @@ export class PowerPlantNode {
     this.outerRingMat = new THREE.MeshBasicMaterial({
       color: NEUTRAL_NODE_COLORS.ring,
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.68,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -115,7 +128,7 @@ export class PowerPlantNode {
     this.innerRingMat = new THREE.MeshBasicMaterial({
       color: NEUTRAL_NODE_COLORS.ring,
       transparent: true,
-      opacity: 0.35,
+      opacity: 0.36,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -124,7 +137,7 @@ export class PowerPlantNode {
     this.captureSegActiveMat = new THREE.MeshBasicMaterial({
       color: NEUTRAL_NODE_COLORS.bright,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.94,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -133,11 +146,31 @@ export class PowerPlantNode {
     this.captureSegIdleMat = new THREE.MeshBasicMaterial({
       color: 0x334155,
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.28,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
+    });
+    this.capturePulseWaveMat = new THREE.MeshBasicMaterial({
+      color: NEUTRAL_NODE_COLORS.bright,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    this.captureFillGlowMat = new THREE.MeshBasicMaterial({
+      color: NEUTRAL_NODE_COLORS.core,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
     this.lockShieldWallMat = new THREE.MeshBasicMaterial({
       color: NEUTRAL_NODE_COLORS.lockShield,
@@ -160,6 +193,8 @@ export class PowerPlantNode {
       this.innerRingMat,
       this.captureSegActiveMat,
       this.captureSegIdleMat,
+      this.capturePulseWaveMat,
+      this.captureFillGlowMat,
       this.lockShieldWallMat,
       this.lockShieldRingMat
     );
@@ -178,10 +213,29 @@ export class PowerPlantNode {
     innerRing.position.y = 0.045;
     groundZoneGroup.add(innerRing);
 
+    // Subtle additive ground fill disc that scales/brightens as capture progresses (0% -> 100%)
+    const fillDiskGeo = new THREE.RingGeometry(2.55, 8.32, 48);
+    fillDiskGeo.rotateX(-Math.PI / 2);
+    this.ownedGeometries.push(fillDiskGeo);
+    this.captureFillGlowMesh = new THREE.Mesh(fillDiskGeo, this.captureFillGlowMat);
+    this.captureFillGlowMesh.position.y = 0.036;
+    this.captureFillGlowMesh.visible = false;
+    groundZoneGroup.add(this.captureFillGlowMesh);
+
+    // Expanding radial faction pulse wave ring during active capture
+    const pulseWaveGeo = new THREE.RingGeometry(0.86, 1.0, 48);
+    pulseWaveGeo.rotateX(-Math.PI / 2);
+    this.ownedGeometries.push(pulseWaveGeo);
+    this.capturePulseWaveMesh = new THREE.Mesh(pulseWaveGeo, this.capturePulseWaveMat);
+    this.capturePulseWaveMesh.position.y = 0.062;
+    this.capturePulseWaveMesh.visible = false;
+    groundZoneGroup.add(this.capturePulseWaveMesh);
+
+    // 24-segment capture progress arc ordered strictly CLOCKWISE starting at 12 o'clock (-Z)
     const segStep = (Math.PI * 2) / CAPTURE_ARC_SEGMENTS;
     for (let i = 0; i < CAPTURE_ARC_SEGMENTS; i++) {
       const seg = new THREE.Mesh(assets.plantCaptureSegGeo, this.captureSegIdleMat);
-      seg.rotation.y = i * segStep;
+      seg.rotation.y = Math.PI * 0.5 - (i + 1) * segStep;
       seg.position.y = 0.055;
       groundZoneGroup.add(seg);
       this.captureSegMeshes.push(seg);
@@ -400,7 +454,7 @@ export class PowerPlantNode {
     this.group.add(this.lockShieldGroup);
 
     // Apply initial visual state
-    this.setOwnerState(this.owner, false, 0);
+    this.setOwnerState(this.owner, false, 0, null, false);
     this.applyImmediateColors();
   }
 
@@ -418,21 +472,27 @@ export class PowerPlantNode {
   }
 
   /**
-   * Synchronizes visual ownership, Tier-3 lock shield state, and capture progress (`0 ~ 1`).
+   * Synchronizes visual ownership, Tier-3 lock shield state, active capturing faction,
+   * contest state, and capture progress (`0 ~ 1`).
    */
   public setOwnerState(
     owner: PowerPlantOwner,
     isLocked: boolean,
-    captureProgress: number
+    captureProgress: number,
+    capturingFaction: AssaultFaction | null = null,
+    isContested = false
   ): void {
     this.owner = owner;
     this.isLocked = isLocked;
+    this.isContested = isContested;
     this.captureProgress = THREE.MathUtils.clamp(captureProgress, 0, 1);
+    this.capturingFaction =
+      capturingFaction ?? (owner !== 'neutral' ? owner : null);
 
     if (owner === 'neutral') {
-      this.targetSpinSpeed = 0.65;
-      this.targetCoreIntensity = 0.85;
-      this.targetBeaconIntensity = 0.35;
+      this.targetSpinSpeed = this.captureProgress > 0.05 ? 1.55 : 0.65;
+      this.targetCoreIntensity = 0.85 + this.captureProgress * 0.55;
+      this.targetBeaconIntensity = 0.35 + this.captureProgress * 0.65;
     } else {
       this.targetSpinSpeed = 3.25;
       this.targetCoreIntensity = 2.15;
@@ -459,14 +519,18 @@ export class PowerPlantNode {
 
     // 2. Smooth faction color transition & emissive pulse
     this.resolveOwnerTargetColors(_targetCoreColor, _targetBrightColor);
-    const colorLerp = 1 - Math.exp(-6.5 * safeDt);
+    this.resolveCaptureTargetColors(_targetCaptureColor, _targetCaptureBright);
+
+    const colorLerp = 1 - Math.exp(-7.5 * safeDt);
     this.plasmaCoreMat.color.lerp(_targetCoreColor, colorLerp);
     this.plasmaCoreMat.emissive.lerp(_targetCoreColor, colorLerp);
     this.beaconMat.color.lerp(_targetBrightColor, colorLerp);
     this.beaconMat.emissive.lerp(_targetCoreColor, colorLerp);
-    this.outerRingMat.color.lerp(_targetCoreColor, colorLerp);
-    this.innerRingMat.color.lerp(_targetCoreColor, colorLerp);
-    this.captureSegActiveMat.color.lerp(_targetBrightColor, colorLerp);
+    this.outerRingMat.color.lerp(_targetCaptureColor, colorLerp);
+    this.innerRingMat.color.lerp(_targetCaptureColor, colorLerp);
+    this.captureSegActiveMat.color.lerp(_targetCaptureBright, colorLerp);
+    this.capturePulseWaveMat.color.lerp(_targetCaptureBright, colorLerp);
+    this.captureFillGlowMat.color.lerp(_targetCaptureColor, colorLerp);
 
     this.currentCoreIntensity = THREE.MathUtils.damp(
       this.currentCoreIntensity,
@@ -481,11 +545,64 @@ export class PowerPlantNode {
       safeDt
     );
 
-    const pulse = Math.sin(this.elapsedTime * (this.owner === 'neutral' ? 2.2 : 5.4));
+    const pulse = Math.sin(this.elapsedTime * (this.owner === 'neutral' ? 2.4 : 5.4));
     this.plasmaCoreMat.emissiveIntensity =
       this.currentCoreIntensity + pulse * (this.owner === 'neutral' ? 0.12 : 0.35);
     this.beaconMat.emissiveIntensity =
       this.currentBeaconIntensity + pulse * (this.owner === 'neutral' ? 0.08 : 0.65);
+
+    // 3. Active capture ground radial glow, outward faction pulse wave, & CONTESTED white/red blink
+    const isActivelyCapturing =
+      !this.isLocked &&
+      this.captureProgress > 0.01 &&
+      this.captureProgress < 0.995;
+
+    if (this.isContested && !this.isLocked) {
+      // Smooth white (#f8fafc) <-> red (#ef4444) alternating blink while contested
+      const contestBlend = 0.5 + 0.5 * Math.sin(this.elapsedTime * 8.5);
+      this.outerRingMat.color.copy(_contestWhiteColor).lerp(_contestRedColor, contestBlend);
+      this.innerRingMat.color.copy(this.outerRingMat.color);
+      this.captureSegActiveMat.color.copy(this.outerRingMat.color);
+      this.capturePulseWaveMat.color.copy(this.outerRingMat.color);
+      this.captureFillGlowMat.color.copy(_contestRedColor);
+      this.outerRingMat.opacity = 0.72 + 0.24 * contestBlend;
+      this.captureSegActiveMat.opacity = 0.78 + 0.2 * contestBlend;
+    } else if (this.isLocked) {
+      const lockRingPulse = 0.5 + 0.5 * Math.sin(this.elapsedTime * 7.5);
+      this.outerRingMat.opacity = 0.62 + 0.32 * lockRingPulse;
+      this.captureSegActiveMat.opacity = 0.75 + 0.22 * lockRingPulse;
+    } else {
+      this.outerRingMat.opacity = this.captureProgress > 0.01 ? 0.84 : 0.64;
+      this.captureSegActiveMat.opacity = 0.95;
+    }
+
+    if (this.captureProgress > 0.01 && !this.isLocked) {
+      this.captureFillGlowMesh.visible = true;
+      const baseGlow = isActivelyCapturing ? 0.08 + this.captureProgress * 0.14 : 0.09;
+      const contestPulse = this.isContested
+        ? 0.06 * Math.sin(this.elapsedTime * 8.5)
+        : 0.025 * pulse;
+      this.captureFillGlowMat.opacity = Math.max(0.02, baseGlow + contestPulse);
+    } else {
+      this.captureFillGlowMesh.visible = false;
+      this.captureFillGlowMat.opacity = 0;
+    }
+
+    if (isActivelyCapturing && !this.isContested) {
+      this.pulseWavePhase = (this.pulseWavePhase + safeDt * 1.15) % 1.0;
+      const waveR = THREE.MathUtils.lerp(2.7, 9.45, this.pulseWavePhase);
+      this.capturePulseWaveMesh.visible = true;
+      this.capturePulseWaveMesh.scale.setScalar(waveR);
+      this.capturePulseWaveMat.opacity =
+        Math.sin(this.pulseWavePhase * Math.PI) * 0.58;
+    } else if (this.isContested && !this.isLocked) {
+      this.capturePulseWaveMesh.visible = true;
+      this.capturePulseWaveMesh.scale.setScalar(9.35);
+      this.capturePulseWaveMat.opacity = 0.34 + 0.38 * (0.5 + 0.5 * Math.sin(this.elapsedTime * 8.5));
+    } else {
+      this.capturePulseWaveMesh.visible = false;
+      this.capturePulseWaveMat.opacity = 0;
+    }
 
     // Top beacon orb breathing & spire visibility when owned
     const isOwned = this.owner !== 'neutral';
@@ -496,7 +613,7 @@ export class PowerPlantNode {
       this.beaconSpireMesh.scale.set(0.12 * spireScale, 3.4, 0.12 * spireScale);
     }
 
-    // 3. Smooth Overcharge Lock Shield Deployment (`isLocked === true`)
+    // 4. Smooth Overcharge Lock Shield Deployment (`isLocked === true`)
     this.currentLockFactor = THREE.MathUtils.damp(
       this.currentLockFactor,
       this.isLocked ? 1 : 0,
@@ -519,14 +636,21 @@ export class PowerPlantNode {
   }
 
   public reset(): void {
-    this.setOwnerState('neutral', false, 0);
+    this.setOwnerState('neutral', false, 0, null, false);
     this.currentSpinSpeed = 0.65;
     this.currentLockFactor = 0;
+    this.pulseWavePhase = 0;
     this.lockShieldGroup.visible = false;
+    this.capturePulseWaveMesh.visible = false;
+    this.captureFillGlowMesh.visible = false;
     this.applyImmediateColors();
   }
 
   public dispose(): void {
+    for (let i = 0; i < this.ownedGeometries.length; i++) {
+      this.ownedGeometries[i].dispose();
+    }
+    this.ownedGeometries.length = 0;
     for (let i = 0; i < this.ownedMaterials.length; i++) {
       this.ownedMaterials[i].dispose();
     }
@@ -553,15 +677,42 @@ export class PowerPlantNode {
     }
   }
 
+  private resolveCaptureTargetColors(outCore: THREE.Color, outBright: THREE.Color): void {
+    if (this.isLocked) {
+      outCore.setHex(0xef4444);
+      outBright.setHex(0xfca5a5);
+      return;
+    }
+    if (this.isContested) {
+      outCore.setHex(0xef4444);
+      outBright.setHex(0xf8fafc);
+      return;
+    }
+    const activeFaction = this.capturingFaction ?? (this.owner !== 'neutral' ? this.owner : null);
+    if (activeFaction === 'corporate') {
+      outCore.setHex(0x06b6d4);
+      outBright.setHex(0x67e8f9);
+    } else if (activeFaction === 'mercenary') {
+      outCore.setHex(0xf59e0b);
+      outBright.setHex(0xfde047);
+    } else {
+      outCore.setHex(NEUTRAL_NODE_COLORS.ring);
+      outBright.setHex(NEUTRAL_NODE_COLORS.bright);
+    }
+  }
+
   private applyImmediateColors(): void {
     this.resolveOwnerTargetColors(_targetCoreColor, _targetBrightColor);
+    this.resolveCaptureTargetColors(_targetCaptureColor, _targetCaptureBright);
     this.plasmaCoreMat.color.copy(_targetCoreColor);
     this.plasmaCoreMat.emissive.copy(_targetCoreColor);
     this.beaconMat.color.copy(_targetBrightColor);
     this.beaconMat.emissive.copy(_targetCoreColor);
-    this.outerRingMat.color.copy(_targetCoreColor);
-    this.innerRingMat.color.copy(_targetCoreColor);
-    this.captureSegActiveMat.color.copy(_targetBrightColor);
+    this.outerRingMat.color.copy(_targetCaptureColor);
+    this.innerRingMat.color.copy(_targetCaptureColor);
+    this.captureSegActiveMat.color.copy(_targetCaptureBright);
+    this.capturePulseWaveMat.color.copy(_targetCaptureBright);
+    this.captureFillGlowMat.color.copy(_targetCaptureColor);
   }
 
   private syncCaptureSegments(): void {

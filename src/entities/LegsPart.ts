@@ -201,17 +201,20 @@ export class BipedalFrameLegs {
     _legBoxSize.set(halfExtent * 2, scaledLegH, halfExtent * 2);
     this.boundingBox.setFromCenterAndSize(_legBoxCenter, _legBoxSize);
 
-    // Delayed Lower-Body Rotation via Quaternion.slerp
+    // Lower-Body Rotation via Shortest-Angle Quaternion Slerp (8~10 rad/s)
+    // Whenever horizontal speed >= 0.15 m/s, align legs smoothly to actual velocity heading;
+    // when starting from standstill, orient toward move input direction.
     const speed = Math.hypot(this.velocity.x, this.velocity.z);
-    if (hasInput) {
-      const targetAngle = Math.atan2(inputDir.x, inputDir.z);
-      _targetQuat.setFromAxisAngle(_upAxis, targetAngle);
-      const slerpFactor = 1 - Math.exp(-this.spec.turnSpeed * dt);
-      this.group.quaternion.slerp(_targetQuat, slerpFactor);
-    } else if (speed > 0.25) {
+    const legTurnRate = THREE.MathUtils.clamp(this.spec.turnSpeed, 8.0, 10.0);
+    if (speed >= 0.15) {
       const targetAngle = Math.atan2(this.velocity.x, this.velocity.z);
       _targetQuat.setFromAxisAngle(_upAxis, targetAngle);
-      const slerpFactor = 1 - Math.exp(-this.spec.turnSpeed * 0.7 * dt);
+      const slerpFactor = 1 - Math.exp(-legTurnRate * dt);
+      this.group.quaternion.slerp(_targetQuat, slerpFactor);
+    } else if (hasInput) {
+      const targetAngle = Math.atan2(inputDir.x, inputDir.z);
+      _targetQuat.setFromAxisAngle(_upAxis, targetAngle);
+      const slerpFactor = 1 - Math.exp(-legTurnRate * dt);
       this.group.quaternion.slerp(_targetQuat, slerpFactor);
     }
 

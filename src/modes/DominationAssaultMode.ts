@@ -49,6 +49,7 @@ import {
   AssaultTurretSnapshot,
   BotObjectiveResult,
   BotObjectiveStrategy,
+  BotStructureTargetResult,
   EMPTY_DOMINATION_SNAPSHOTS,
   GameModeContext,
   ModeTelemetrySnapshot,
@@ -91,6 +92,7 @@ const OVERCHARGE_BEAM_DAMAGE = 4500;
 const OVERCHARGE_THRUSTER_BONUS_PER_SEC = 7.0; // +25% of base 28/s thruster recovery
 
 const BASE_ALERT_DURATION_SEC = 4.5;
+const CAPTURE_PULSE_DURATION_SEC = 0.9;
 
 const SQRT1_2 = Math.SQRT1_2;
 
@@ -119,6 +121,7 @@ interface AssaultCombatVfxAssets {
   orbitalCoreGeo: THREE.CylinderGeometry;
   orbitalSheathGeo: THREE.CylinderGeometry;
   shockwaveRingGeo: THREE.RingGeometry;
+  captureOrbGeo: THREE.SphereGeometry;
   corpSiegeMat: THREE.MeshBasicMaterial;
   mercSiegeMat: THREE.MeshBasicMaterial;
   corpTurretMat: THREE.MeshBasicMaterial;
@@ -161,6 +164,8 @@ function getAssaultCombatVfxAssets(): AssaultCombatVfxAssets {
   const shockwaveRingGeo = new THREE.RingGeometry(0.75, 1.0, 40);
   shockwaveRingGeo.rotateX(-Math.PI * 0.5);
 
+  const captureOrbGeo = new THREE.SphereGeometry(0.85, 12, 10);
+
   const corpSiegeMat = new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
     transparent: true,
@@ -193,6 +198,7 @@ function getAssaultCombatVfxAssets(): AssaultCombatVfxAssets {
     orbitalCoreGeo,
     orbitalSheathGeo,
     shockwaveRingGeo,
+    captureOrbGeo,
     corpSiegeMat,
     mercSiegeMat,
     corpTurretMat,
@@ -213,6 +219,7 @@ function disposeAssaultCombatVfxAssets(): void {
   sharedCombatVfx.orbitalCoreGeo.dispose();
   sharedCombatVfx.orbitalSheathGeo.dispose();
   sharedCombatVfx.shockwaveRingGeo.dispose();
+  sharedCombatVfx.captureOrbGeo.dispose();
   sharedCombatVfx.corpSiegeMat.dispose();
   sharedCombatVfx.mercSiegeMat.dispose();
   sharedCombatVfx.corpTurretMat.dispose();
@@ -302,6 +309,22 @@ interface ActiveOrbitalBeam {
   ringMats: THREE.MeshBasicMaterial[];
 }
 
+interface PooledCapturePulse {
+  readonly plantId: PowerPlantNodeId;
+  readonly targetFaction: AssaultFaction;
+  readonly curve: THREE.QuadraticBezierCurve3;
+  readonly outerGeo: THREE.TubeGeometry;
+  readonly innerGeo: THREE.TubeGeometry;
+  readonly outerMat: THREE.MeshBasicMaterial;
+  readonly innerMat: THREE.MeshBasicMaterial;
+  readonly orbMat: THREE.MeshBasicMaterial;
+  readonly outerTube: THREE.Mesh;
+  readonly innerTube: THREE.Mesh;
+  readonly orbMesh: THREE.Mesh;
+  active: boolean;
+  elapsed: number;
+}
+
 function teamToFaction(team: TeamId): AssaultFaction {
   return team === 'blue' ? 'corporate' : 'mercenary';
 }
@@ -315,14 +338,17 @@ function factionToTeam(faction: AssaultFaction): TeamId {
 // ============================================================================
 class AssaultObjectiveStrategy implements BotObjectiveStrategy {
   private readonly getPlants: () => readonly PowerPlantRuntime[];
-  private readonly getEnemyBasePos: (team: TeamId) => THREE.Vector3 | null;
+  private readonly getTurrets: () => readonly TurretRuntime[];
+  private readonly getEnemyBase: (team: TeamId) => CommandBase | null;
 
   constructor(
     getPlants: () => readonly PowerPlantRuntime[],
-    getEnemyBasePos: (team: TeamId) => THREE.Vector3 | null
+    getTurrets: () => readonly TurretRuntime[],
+    getEnemyBase: (team: TeamId) => CommandBase | null
   ) {
     this.getPlants = getPlants;
-    this.getEnemyBasePos = getEnemyBasePos;
+    this.getTurrets = getTurrets;
+    this.getEnemyBase = getEnemyBase;
   }
 
   public resolveObjective(
@@ -396,8 +422,9 @@ class AssaultObjectiveStrategy implements BotObjectiveStrategy {
 
     // All 3 plants locked during Overcharge: rally forward toward enemy CommandBase perimeter
     if (!chosen) {
-      const enemyBasePos = this.getEnemyBasePos(botTeam);
-      if (enemyBasePos) {
+      const enemyBase = this.getEnemyBase(botTeam);
+      if (enemyBase && !enemyBase.isDestroyed) {
+        const enemyBasePos = enemyBase.group.position;
         const angle = ((botUid * 137.5) * Math.PI) / 180;
         const standoff = 18.0 + (botUid % 3) * 4.0;
         outTargetPos.set(
@@ -417,9 +444,9 @@ class AssaultObjectiveStrategy implements BotObjectiveStrategy {
     const prioritizeEntry =
       !chosen.isLocked && (chosen.owner !== myFaction || chosen.isContested);
 
-    // Deterministic stand-off slot inside 9.5m capture ring, safely outside 2.4m central core
+    // Deterministic stand-off slot inside 9.5m capture ring, safely outside coreCollisionRadius (2.4m) + 1.6m margin
     const slotAngle = ((botUid * 137.5) * Math.PI) / 180;
-    const slotRadius = 4.1 + (botUid % 4) * 1.1;
+    const slotRadius = 4.9 + (botUid % 4) * 1.05;
     outTargetPos.set(
       chosen.x + Math.cos(slotAngle) * slotRadius,
       0,
@@ -431,6 +458,106 @@ class AssaultObjectiveStrategy implements BotObjectiveStrategy {
       prioritizeEntry,
       zoneId: chosen.id,
     };
+  }
+
+  /**
+   * Resolves opposing ACTIVE Base Defense Turrets or opposing Command Base as valid combat aim/fire targets
+   * when no opposing mech is prioritized in view, ensuring upper-body aiming & firing track structures accurately.
+   */
+  public resolveStructureCombatTarget(
+    botTeam: TeamId,
+    botX: number,
+    botZ: number,
+    maxRange: number,
+    outTargetPos: THREE.Vector3
+  ): BotStructureTargetResult | null {
+    let bestDist = Infinity;
+    let bestX = 0;
+    let bestZ = 0;
+    let bestKind: 'turret' | 'base' = 'turret';
+    let found = false;
+
+    const turrets = this.getTurrets();
+    for (let i = 0; i < turrets.length; i++) {
+      const tr = turrets[i];
+      if (tr.team === botTeam || tr.turret.state !== 'ACTIVE') continue;
+      const centerDist = Math.hypot(tr.x - botX, tr.z - botZ);
+      const effDist = Math.max(0.5, centerDist - tr.turret.hitRadius);
+      if (effDist <= maxRange && effDist < bestDist) {
+        bestDist = effDist;
+        bestX = tr.x;
+        bestZ = tr.z;
+        bestKind = 'turret';
+        found = true;
+      }
+    }
+
+    const enemyBase = this.getEnemyBase(botTeam);
+    if (enemyBase && !enemyBase.isDestroyed) {
+      const bx = enemyBase.group.position.x;
+      const bz = enemyBase.group.position.z;
+      const centerDist = Math.hypot(bx - botX, bz - botZ);
+      const effDist = Math.max(0.5, centerDist - enemyBase.baseRadius);
+      // Prioritize closer active defense turret if both are in range; otherwise engage Command Base
+      if (effDist <= maxRange && (!found || effDist + 3.5 < bestDist)) {
+        bestDist = effDist;
+        bestX = bx;
+        bestZ = bz;
+        bestKind = 'base';
+        found = true;
+      }
+    }
+
+    if (!found) return null;
+    outTargetPos.set(bestX, 0, bestZ);
+    return { distance: bestDist, kind: bestKind };
+  }
+
+  /**
+   * Adds +1.6m steering avoidance margin around Power Plant cores (2.4m + 1.6m + unit radius)
+   * so moving units curve cleanly around central pillars without snagging or wall-grinding.
+   */
+  public applyModeAvoidance(
+    botX: number,
+    botZ: number,
+    moveDir: THREE.Vector3
+  ): void {
+    const plants = this.getPlants();
+    for (let i = 0; i < plants.length; i++) {
+      const p = plants[i];
+      const dx = botX - p.x;
+      const dz = botZ - p.z;
+      const distSq = dx * dx + dz * dz;
+      const hardAvoidRadius = p.node.coreCollisionRadius + 1.6 + 1.15; // 5.15m
+      const softAvoidRadius = hardAvoidRadius + 1.35; // 6.50m smooth steering envelope
+      if (distSq >= softAvoidRadius * softAvoidRadius) continue;
+
+      const dist = Math.sqrt(Math.max(0.0001, distSq));
+      const nx = dx / dist;
+      const nz = dz / dist;
+
+      const intoCore = moveDir.x * nx + moveDir.z * nz;
+      if (intoCore < 0.25) {
+        // Choose the tangent direction closest to current moveDir so units glide cleanly around the pillar
+        const txA = -nz;
+        const tzA = nx;
+        const dotA = moveDir.x * txA + moveDir.z * tzA;
+        const sign = dotA >= 0 ? 1 : -1;
+        const tx = txA * sign;
+        const tz = tzA * sign;
+
+        const urgency = THREE.MathUtils.clamp(
+          (softAvoidRadius - dist) / (softAvoidRadius - hardAvoidRadius * 0.72),
+          0,
+          1
+        );
+        const radialPush = dist < hardAvoidRadius ? 0.95 : 0.45 * urgency;
+        const tangentWeight = 0.75 * urgency;
+
+        moveDir.x = moveDir.x * (1 - 0.55 * urgency) + nx * radialPush + tx * tangentWeight;
+        moveDir.z = moveDir.z * (1 - 0.55 * urgency) + nz * radialPush + tz * tangentWeight;
+      }
+    }
   }
 }
 
@@ -453,6 +580,7 @@ export class DominationAssaultMode extends TdmMode {
   private readonly siegeShellPool: PooledSiegeShell[] = [];
   private readonly turretBoltPool: PooledTurretBolt[] = [];
   private readonly artilleryPool: PooledArtilleryStrike[] = [];
+  private readonly capturePulsePool: PooledCapturePulse[] = [];
   private orbitalBeam: ActiveOrbitalBeam | null = null;
 
   private readonly assaultStrategy: AssaultObjectiveStrategy;
@@ -490,12 +618,15 @@ export class DominationAssaultMode extends TdmMode {
     this.assaultRoot.visible = false;
     this.assaultStrategy = new AssaultObjectiveStrategy(
       () => this.powerPlants,
-      (team) => {
-        const enemyBase =
-          team === 'blue' ? this.mercenaryBase : this.corporateBase;
-        return enemyBase ? enemyBase.group.position : null;
-      }
+      () => this.turrets,
+      (team) => (team === 'blue' ? this.mercenaryBase : this.corporateBase)
     );
+  }
+
+  protected override ensureRepairStationsInitialized(): void {
+    super.ensureRepairStationsInitialized();
+    // Shift base-side R repair pads laterally ±8.5m off the Command Base launch corridor
+    this.repairStationManager?.applyAssaultLaunchCorridorOffset(8.5);
   }
 
   // ==========================================================================
@@ -774,6 +905,92 @@ export class DominationAssaultMode extends TdmMode {
       rings,
       ringMats,
     };
+
+    // Pre-built Capture-Complete Transmission Pulse Arcs (3 plants x 2 bases, zero runtime GC)
+    const bases: ReadonlyArray<{ faction: AssaultFaction; base: CommandBase | null }> = [
+      { faction: 'corporate', base: this.corporateBase },
+      { faction: 'mercenary', base: this.mercenaryBase },
+    ];
+    for (let pIdx = 0; pIdx < this.powerPlants.length; pIdx++) {
+      const plant = this.powerPlants[pIdx];
+      const startPos = new THREE.Vector3(plant.x, 4.5, plant.z);
+      for (let bIdx = 0; bIdx < bases.length; bIdx++) {
+        const entry = bases[bIdx];
+        if (!entry.base) continue;
+        const endPos = new THREE.Vector3(
+          entry.base.group.position.x,
+          entry.base.group.position.y + 5.0,
+          entry.base.group.position.z
+        );
+        const midPos = new THREE.Vector3()
+          .addVectors(startPos, endPos)
+          .multiplyScalar(0.5);
+        midPos.y += 11.0;
+
+        const curve = new THREE.QuadraticBezierCurve3(
+          startPos.clone(),
+          midPos,
+          endPos
+        );
+        const outerGeo = new THREE.TubeGeometry(curve, 24, 0.34, 6, false);
+        const innerGeo = new THREE.TubeGeometry(curve, 24, 0.12, 6, false);
+
+        const isCorp = entry.faction === 'corporate';
+        const outerHex = isCorp ? 0x06b6d4 : 0xf59e0b;
+        const innerHex = isCorp ? 0x67e8f9 : 0xfde047;
+
+        const outerMat = new THREE.MeshBasicMaterial({
+          color: outerHex,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const innerMat = new THREE.MeshBasicMaterial({
+          color: innerHex,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const orbMat = new THREE.MeshBasicMaterial({
+          color: innerHex,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+
+        const outerTube = new THREE.Mesh(outerGeo, outerMat);
+        outerTube.visible = false;
+        outerTube.renderOrder = 20;
+
+        const innerTube = new THREE.Mesh(innerGeo, innerMat);
+        innerTube.visible = false;
+        innerTube.renderOrder = 21;
+
+        const orbMesh = new THREE.Mesh(vfx.captureOrbGeo, orbMat);
+        orbMesh.visible = false;
+        orbMesh.renderOrder = 22;
+
+        this.assaultRoot.add(outerTube, innerTube, orbMesh);
+        this.capturePulsePool.push({
+          plantId: plant.id,
+          targetFaction: entry.faction,
+          curve,
+          outerGeo,
+          innerGeo,
+          outerMat,
+          innerMat,
+          orbMat,
+          outerTube,
+          innerTube,
+          orbMesh,
+          active: false,
+          elapsed: 0,
+        });
+      }
+    }
   }
 
   /**
@@ -828,7 +1045,7 @@ export class DominationAssaultMode extends TdmMode {
       }
 
       if (!overlaps) {
-        // Clear squadron forward launch runway in front of both Command Bases (fwd 14m..28m, side ±17m)
+        // Clear squadron forward launch runway in front of both Command Bases (fwd 12.5m..34m, side ±18m)
         const baseCheck = (bx: number, bz: number, fx: number, fz: number): boolean => {
           const rx = -fz;
           const rz = fx;
@@ -838,8 +1055,8 @@ export class DominationAssaultMode extends TdmMode {
           const sideProj = Math.abs(relX * rx + relZ * rz);
           return (
             fwdProj >= 12.5 - obsRad &&
-            fwdProj <= 29.0 + obsRad &&
-            sideProj <= 17.5 + obsRad
+            fwdProj <= 34.0 + obsRad &&
+            sideProj <= 18.0 + obsRad
           );
         };
         if (
@@ -862,6 +1079,17 @@ export class DominationAssaultMode extends TdmMode {
           )
         ) {
           overlaps = true;
+        }
+      }
+
+      if (!overlaps && this.repairStationManager) {
+        const stations = this.repairStationManager.stations;
+        for (let s = 0; s < stations.length; s++) {
+          const st = stations[s];
+          if (Math.hypot(ox - st.x, oz - st.z) < obsRad + 5.5) {
+            overlaps = true;
+            break;
+          }
         }
       }
 
@@ -904,6 +1132,7 @@ export class DominationAssaultMode extends TdmMode {
   }
 
   public override prepareField(): void {
+    this.ensureRepairStationsInitialized();
     this.ensureAssaultStructuresInitialized();
     this.clearOverlappingObstacles();
     super.prepareField();
@@ -911,6 +1140,7 @@ export class DominationAssaultMode extends TdmMode {
   }
 
   public override startMatch(): void {
+    this.ensureRepairStationsInitialized();
     this.ensureAssaultStructuresInitialized();
     this.clearOverlappingObstacles();
     this.registerCombatHooks();
@@ -941,7 +1171,7 @@ export class DominationAssaultMode extends TdmMode {
       p.captureProgress = 0;
       p.isContested = false;
       p.isLocked = false;
-      p.node.setOwnerState('neutral', false, 0);
+      p.node.setOwnerState('neutral', false, 0, null, false);
     }
 
     this.resetAllPooledVfx();
@@ -986,6 +1216,14 @@ export class DominationAssaultMode extends TdmMode {
       this.orbitalBeam.active = false;
       this.orbitalBeam.group.visible = false;
     }
+    for (let i = 0; i < this.capturePulsePool.length; i++) {
+      const cp = this.capturePulsePool[i];
+      cp.active = false;
+      cp.elapsed = 0;
+      cp.outerTube.visible = false;
+      cp.innerTube.visible = false;
+      cp.orbMesh.visible = false;
+    }
   }
 
   private disposeAssaultEntities(): void {
@@ -1029,6 +1267,19 @@ export class DominationAssaultMode extends TdmMode {
       this.turretBoltPool[i].mesh.removeFromParent();
     }
     this.turretBoltPool.length = 0;
+
+    for (let i = 0; i < this.capturePulsePool.length; i++) {
+      const cp = this.capturePulsePool[i];
+      cp.outerGeo.dispose();
+      cp.innerGeo.dispose();
+      cp.outerMat.dispose();
+      cp.innerMat.dispose();
+      cp.orbMat.dispose();
+      cp.outerTube.removeFromParent();
+      cp.innerTube.removeFromParent();
+      cp.orbMesh.removeFromParent();
+    }
+    this.capturePulsePool.length = 0;
 
     if (this.orbitalBeam) {
       this.orbitalBeam.coreMat.dispose();
@@ -1270,11 +1521,12 @@ export class DominationAssaultMode extends TdmMode {
     // 6. Update 4-Tier Siege Firepower, Tier 2 Vertical Artillery, & Tier 3 Overcharge Beam
     this.updateSiegeAndOvercharge(dt);
 
-    // 7. Update pooled projectiles & VFX (siege shells, turret bolts, artillery strikes, orbital beam)
+    // 7. Update pooled projectiles & VFX (siege shells, turret bolts, artillery strikes, orbital beam, capture pulses)
     this.updateSiegeShells(dt);
     this.updateTurretBolts(dt, obstacles);
     this.updateArtilleryStrikes(dt);
     this.updateOrbitalBeam(dt);
+    this.updateCapturePulses(dt);
 
     // 8. Update 3D structure animations & damage particle systems
     const cam = this.ctx.cameraRig.camera;
@@ -1773,10 +2025,19 @@ export class DominationAssaultMode extends TdmMode {
         plant.isContested = false;
       }
 
+      const capturingFaction: AssaultFaction | null =
+        plant.captureProgress > 0.5
+          ? 'corporate'
+          : plant.captureProgress < -0.5
+          ? 'mercenary'
+          : null;
+
       plant.node.setOwnerState(
         plant.owner,
         plant.isLocked,
-        Math.abs(plant.captureProgress) / 100
+        Math.abs(plant.captureProgress) / 100,
+        capturingFaction,
+        plant.isContested
       );
       plant.node.update(dt);
     }
@@ -1811,12 +2072,69 @@ export class DominationAssaultMode extends TdmMode {
       _capturerCallsignsScratch
     );
     this.ctx.particlePool.spawnImpactBurst(
-      _scratchVecA.set(plant.x, 3.2, plant.z),
-      team === 'blue' ? 0x38bdf8 : 0xf97316,
+      _scratchVecA.set(plant.x, 4.5, plant.z),
+      team === 'blue' ? 0x06b6d4 : 0xf59e0b,
       10,
       1.6
     );
+    this.triggerCaptureTransmissionPulse(plant.id, teamToFaction(team));
     this.ctx.onEmitTelemetry();
+  }
+
+  private triggerCaptureTransmissionPulse(
+    plantId: PowerPlantNodeId,
+    targetFaction: AssaultFaction
+  ): void {
+    for (let i = 0; i < this.capturePulsePool.length; i++) {
+      const cp = this.capturePulsePool[i];
+      if (cp.plantId === plantId && cp.targetFaction === targetFaction) {
+        cp.active = true;
+        cp.elapsed = 0;
+        cp.outerTube.visible = true;
+        cp.innerTube.visible = true;
+        cp.orbMesh.visible = true;
+        cp.outerMat.opacity = 0;
+        cp.innerMat.opacity = 0;
+        cp.orbMat.opacity = 0;
+        cp.curve.getPoint(0, cp.orbMesh.position);
+        break;
+      }
+    }
+  }
+
+  private updateCapturePulses(dt: number): void {
+    for (let i = 0; i < this.capturePulsePool.length; i++) {
+      const cp = this.capturePulsePool[i];
+      if (!cp.active) continue;
+
+      cp.elapsed += dt;
+      if (cp.elapsed >= CAPTURE_PULSE_DURATION_SEC) {
+        cp.active = false;
+        cp.elapsed = 0;
+        cp.outerTube.visible = false;
+        cp.innerTube.visible = false;
+        cp.orbMesh.visible = false;
+        continue;
+      }
+
+      const t = cp.elapsed / CAPTURE_PULSE_DURATION_SEC;
+      const envelope =
+        t < 0.14
+          ? t / 0.14
+          : t < 0.68
+          ? 1.0
+          : Math.max(0, 1 - (t - 0.68) / 0.32);
+
+      cp.outerMat.opacity = 0.62 * envelope;
+      cp.innerMat.opacity = 0.96 * envelope;
+
+      // Ease-out traveling energy orb racing from Power Plant core top to Command Base turret
+      const easedU = 1 - Math.pow(1 - t, 3);
+      cp.curve.getPoint(easedU, cp.orbMesh.position);
+      const orbScale = 1.05 + Math.sin(t * Math.PI) * 0.85;
+      cp.orbMesh.scale.setScalar(orbScale);
+      cp.orbMat.opacity = Math.sin(t * Math.PI) * 0.96;
+    }
   }
 
   private countOwnedPlants(faction: AssaultFaction): number {
@@ -2170,7 +2488,7 @@ export class DominationAssaultMode extends TdmMode {
           p.captureProgress = 0;
           p.isContested = false;
           p.isLocked = false;
-          p.node.setOwnerState('neutral', false, 0);
+          p.node.setOwnerState('neutral', false, 0, null, false);
         }
         this.overchargePhase = 'IDLE';
         this.overchargeFaction = null;

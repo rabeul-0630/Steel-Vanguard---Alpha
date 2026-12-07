@@ -168,6 +168,9 @@ export class CoreMech {
   private coreRecoilPitch = 0;
   /** Idle breathing motion clock when stationary */
   private idleBreathingTime = 0;
+  /** Showcase soft-focus target/current yaw for Hangar & Field Armory tabs */
+  private showcaseFocusTargetYaw = 0;
+  private showcaseFocusCurrentYaw = 0;
 
   /** Mount sockets on the Core */
   private readonly leftArmSocket = new THREE.Group();
@@ -1257,7 +1260,15 @@ export class CoreMech {
     this.updateBoundingVolumes();
   }
 
-  public updateShowcaseIdle(dt: number, rotateShowcase = false): void {
+  public setShowcaseFocusAngle(targetYawRad: number): void {
+    this.showcaseFocusTargetYaw = targetYawRad;
+  }
+
+  public updateShowcaseIdle(
+    dt: number,
+    rotateShowcase = false,
+    useSoftFocus = false
+  ): void {
     // [Phase 76 Req 1] Always keep X-Ray silhouette hidden during Hangar/Lobby/Menu showcase
     this.setXRayVisible(false);
 
@@ -1275,10 +1286,21 @@ export class CoreMech {
     this.coreGroup.rotation.x = 0;
     this.coreGroup.rotation.z = 0;
 
-    if (rotateShowcase) {
+    if (useSoftFocus) {
+      this.showcaseFocusCurrentYaw = THREE.MathUtils.damp(
+        this.showcaseFocusCurrentYaw,
+        this.showcaseFocusTargetYaw,
+        6.5,
+        dt
+      );
+      const subtleIdleSway = Math.sin(this.idleBreathingTime * 0.4) * 0.04;
+      this.coreGroup.rotation.y = this.showcaseFocusCurrentYaw + subtleIdleSway;
+    } else if (rotateShowcase) {
       this.coreGroup.rotation.y = Math.sin(this.idleBreathingTime * 0.45) * 0.38;
+      this.showcaseFocusCurrentYaw = this.coreGroup.rotation.y;
     } else {
       this.coreGroup.rotation.y = 0;
+      this.showcaseFocusCurrentYaw = 0;
     }
 
     this.leftArm.setWeaponVisualState(
@@ -1516,6 +1538,16 @@ export class CoreMech {
       ) {
         this.thrusterOverheated = false;
       }
+    }
+
+    // Keep rootGroup rotation strictly at identity during combat so world-space upper/lower body
+    // quaternions and muzzle firing directions never desync.
+    if (
+      this.rootGroup.rotation.x !== 0 ||
+      this.rootGroup.rotation.y !== 0 ||
+      this.rootGroup.rotation.z !== 0
+    ) {
+      this.rootGroup.rotation.set(0, 0, 0);
     }
 
     // Apply 2.25x high-speed boost multiplier & Phase 23 Gliding Pose flag while thrusting

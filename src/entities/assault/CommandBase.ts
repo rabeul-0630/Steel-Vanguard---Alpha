@@ -123,6 +123,7 @@ export class CommandBase {
   private damageSparkTimer = 0;
   private damageFlameTimer = 0;
   private pendingDestructionParticles = false;
+  private healthBarSuppressed = false;
 
   constructor(options: CommandBaseOptions) {
     this.faction = options.faction;
@@ -668,6 +669,25 @@ export class CommandBase {
     return this.tier1MuzzleAnchor.getWorldPosition(out);
   }
 
+  /**
+   * Returns world-space coordinates of the Command Base central siege turret receiver
+   * (dorsal core / receiver hub) for exact intro power transmission pulse alignment.
+   */
+  public getSiegeTurretReceiverWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
+    this.group.updateWorldMatrix(true, true);
+    this.siegeTurretYawGroup.getWorldPosition(out);
+    out.y += 1.65;
+    return out;
+  }
+
+  /**
+   * Suppresses or restores the 3D world health bar (e.g. hidden during the 4.5s Assault intro).
+   */
+  public setWorldHealthBarVisible(visible: boolean): void {
+    this.healthBarSuppressed = !visible;
+    this.healthBarGroup.visible = !this.isDestroyed && !this.healthBarSuppressed;
+  }
+
   public update(
     dt: number,
     particles?: ParticlePoolManager,
@@ -747,7 +767,7 @@ export class CommandBase {
     this.pendingDestructionParticles = false;
 
     this.damageVfx.clear();
-    this.healthBarGroup.visible = true;
+    this.healthBarGroup.visible = !this.healthBarSuppressed;
     this.syncTierTransforms();
     this.syncHealthBarVisual();
     this.updateEmissives(0);
